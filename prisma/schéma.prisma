@@ -1,0 +1,80 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum StreamType {
+  CZ
+  WORLD
+}
+
+model Artist {
+  id           String   @id @default(cuid())
+  name         String   @unique
+  slug         String   @unique
+  perexCs      String?  @db.Text
+  perexEn      String?  @db.Text
+  bioCs        String?  @db.Text
+  bioEn        String?  @db.Text
+  members      String[]
+  triviaCs     String?  @db.Text
+  triviaEn     String?  @db.Text
+  origin       String?
+  formedYear   Int?
+  sources      String[] // Ověřené URL z muflon-duo-whitelist
+  isVerified   Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tracks       Track[]
+  events       CalendarEvent[]
+}
+
+model Track {
+  id           String   @id @default(cuid())
+  title        String
+  mainArtistId String
+  mainArtist   Artist   @relation(fields: [mainArtistId], references: [id], onDelete: Cascade)
+  featured     String[] // Pole hostů vpravo od ft. / feat.
+  rawArtist    String   // Původní celý řetězec z ID3 tagu
+  album        String?
+  releaseYear  Int?
+  triviaCs     String?  @db.Text
+  triviaEn     String?  @db.Text
+  sources      String[]
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  plays        PlayHistory[]
+
+  @@unique([title, rawArtist])
+}
+
+model PlayHistory {
+  id        String     @id @default(cuid())
+  stream    StreamType
+  trackId   String
+  track     Track      @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  playedAt  DateTime   @default(now()) // Vždy uloženo v UTC
+
+  @@index([stream, playedAt(sort: Desc)])
+}
+
+model CalendarEvent {
+  id            String   @id @default(cuid())
+  month         Int      // 1-12
+  day           Int      // 1-31
+  year          Int?
+  artistId      String?
+  artist        Artist?  @relation(fields: [artistId], references: [id], onDelete: SetNull)
+  descriptionCs String   @db.Text
+  descriptionEn String   @db.Text
+  sources       String[]
+  createdAt     DateTime @default(now())
+
+  @@index([month, day])
+}
