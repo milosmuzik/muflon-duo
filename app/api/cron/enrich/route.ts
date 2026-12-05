@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
 const USER_AGENT = "RadioMuflon/2.0 (https://radiomuflon.com; info@radiomuflon.com)";
-const GEMINI_MODEL = "gemini-4-neon";
+const GEMINI_MODEL = "gemini-3.5-flash-lite"; // Osvědčený stabilní model pro JSON a překlady
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // 1. Získání sestavy z MusicBrainz
@@ -11,7 +11,7 @@ async function fetchMusicBrainzArtist(mbid: string | null, name: string) {
     let targetMbid = mbid;
 
     if (!targetMbid) {
-      const searchUrl = `https://musicbrainz.org/ws/2/artist/?query=artist:${encodeURIComponent(name)}&fmt=json&limit=1`;
+      const searchUrl = `https://musicbrainz.org/ws/2/artist/?query=artist:(${encodeURIComponent(name)})&fmt=json&limit=1`;
       const sRes = await fetch(searchUrl, { headers: { "User-Agent": USER_AGENT } });
       if (!sRes.ok) return null;
       const sData = await sRes.json();
@@ -29,7 +29,7 @@ async function fetchMusicBrainzArtist(mbid: string | null, name: string) {
     const members: string[] = [];
     if (Array.isArray(dData.relations)) {
       for (const rel of dData.relations) {
-        if (rel.type === "member of band" && rel.direction === "backward" && !rel.ended && rel.artist?.name) {
+        if (rel.type === "member of band" && !rel.ended && rel.artist?.name) {
           if (!members.includes(rel.artist.name)) {
             members.push(rel.artist.name);
           }
@@ -52,27 +52,28 @@ async function fetchAudioDbArtist(name: string) {
   try {
     const url = `https://www.theaudiodb.com/api/v1/json/2/search.php?s=${encodeURIComponent(name)}`;
     const res = await fetch(url);
-    if (!res.ok) return null;
+    if (!res.ok) return { bioRaw: null, sourceUrl: null, status: `ADB HTTP ${res.status}` };
     const data = await res.json();
     const artist = data.artists?.[0];
-    if (!artist) return null;
+    if (!artist || !artist.strBiographyEN) {
+      return { bioRaw: null, sourceUrl: null, status: "ADB bez biografie" };
+    }
 
     return {
-      bioRaw: artist.strBiographyEN ? artist.strBiographyEN.trim() : null,
-      style: artist.strStyle || null,
-      genre: artist.strGenre || null,
+      bioRaw: artist.strBiographyEN.trim(),
       sourceUrl: artist.idArtist ? `https://www.theaudiodb.com/artist/${artist.idArtist}` : null,
+      status: "ADB OK",
     };
-  } catch {
-    return null;
+  } catch (e: any) {
+    return { bioRaw: null, sourceUrl: null, status: `ADB err: ${e?.message}` };
   }
 }
 
 // 3. Získání alba a roku vydání skladby z MusicBrainz
 async function fetchMusicBrainzTrack(artistName: string, trackTitle: string) {
   try {
-    const query = `recording:"${trackTitle}" AND artist:"${artistName}"`;
-    const url = `https://musicbrainz.org/ws/2/recording/?query=${encodeURIComponent(query)}&fmt=json&limit=5`;
+    const query = `recording:(${trackTitle}) AND artist:(${artistName})`;
+    const url = `https://musicbrainz.org/ws/2/recording/?query=${encodeURIComponent(query)}&fmt=json&limit=10`;
     const res = await fetch(url, { headers: { "User-Agent": USER_AGENT } });
     if (!res.ok) return null;
     const data = await res.json();
@@ -80,7 +81,15 @@ async function fetchMusicBrainzTrack(artistName: string, trackTitle: string) {
     const recordings = data.recordings || [];
     for (const rec of recordings) {
       const releases = rec.releases || [];
+      // Preferujeme čistá studiová alba (bez kompilací/samplerů)
       const bestRelease =
+        releases.find(
+          (r: any) =>
+            r.status === "Official" &&
+            r["release-group"]?.["primary-type"] === "Album" &&
+            (!r["release-group"]?.["secondary-types"] || r["release-group"]["secondary-types"].length === 0) &&
+            r.date
+        ) ||
         releases.find(
           (r: any) =>
             r.status === "Official" &&
@@ -105,10 +114,16 @@ async function fetchMusicBrainzTrack(artistName: string, trackTitle: string) {
   }
 }
 
-// 4. Zpracování a překlad přes Gemini 4 Neon (nulová tolerance halucinací)
-async function processArtistWithGemini(artistName: string, rawBio: string | null, origin: string | null, formedYear: number | null) {
+// 4. Zpracování a překlad přes Gemini (nulová tolerance halucinací)
+async function processArtistWithGemini(
+  artistName: string,
+  rawBio: string | null,
+  origin: string | null,
+  formedYear: number | null
+) {
   const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || !rawBio) return null;
+  if (!apiKey) return { data: null, status: "Chybí GEMINI_API_KEY v env" };
+  if (!rawBio) return { data: null, status: "Chybí zdrojový text" };
 
   const prompt = `Jsi hudební redaktor rockového rádia. Zpracuj POUZE níže uvedená ověřená zdrojová fakta o kapele "${artistName}".
 PŘÍSNÝ ZÁKAZ VYMÝŠLENÍ: Nesmíš přidat žádné informace, roky, alba ani fakta, která nejsou přímo obsažena ve zdrojovém textu níže. Pokud text neobsahuje zajímavost, vrať u trivia null.
@@ -145,13 +160,18 @@ Vrať čistý JSON bez markdown značek s přesně těmito klíči:
       }
     );
 
-    if (!res.ok) return null;
+    if (!res.ok) {
+      const errBody = await res.text();
+      return { data: null, status: `Gemini HTTP ${res.status}: ${errBody.slice(0, 120)}` };
+    }
+
     const data = await res.json();
     const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!text) return null;
-    return JSON.parse(text);
-  } catch {
-    return null;
+    if (!text) return { data: null, status: "Prázdná odpověď z Gemini" };
+
+    return { data: JSON.parse(text), status: "AI OK" };
+  } catch (e: any) {
+    return { data: null, status: `Gemini err: ${e?.message}` };
   }
 }
 
@@ -184,9 +204,9 @@ export async function GET(request: NextRequest) {
       if (mbData?.sourceUrl) newSources.add(mbData.sourceUrl);
       if (adbData?.sourceUrl) newSources.add(adbData.sourceUrl);
 
-      const aiTexts = await processArtistWithGemini(
+      const aiRes = await processArtistWithGemini(
         artist.name,
-        adbData?.bioRaw || null,
+        adbData.bioRaw,
         artist.origin,
         artist.formedYear
       );
@@ -196,19 +216,19 @@ export async function GET(request: NextRequest) {
         data: {
           mbid: artist.mbid || mbData?.mbid || null,
           members: mbData?.members && mbData.members.length > 0 ? mbData.members : artist.members,
-          perexCs: aiTexts?.perexCs || artist.perexCs,
-          perexEn: aiTexts?.perexEn || artist.perexEn,
-          bioCs: aiTexts?.bioCs || adbData?.bioRaw || artist.bioCs,
-          bioEn: aiTexts?.bioEn || adbData?.bioRaw || artist.bioEn,
-          triviaCs: aiTexts?.triviaCs || artist.triviaCs,
-          triviaEn: aiTexts?.triviaEn || artist.triviaEn,
+          perexCs: aiRes.data?.perexCs || artist.perexCs,
+          perexEn: aiRes.data?.perexEn || artist.perexEn,
+          bioCs: aiRes.data?.bioCs || adbData.bioRaw || artist.bioCs,
+          bioEn: aiRes.data?.bioEn || adbData.bioRaw || artist.bioEn,
+          triviaCs: aiRes.data?.triviaCs || artist.triviaCs,
+          triviaEn: aiRes.data?.triviaEn || artist.triviaEn,
           sources: Array.from(newSources),
           isVerified: true,
         },
       });
 
       log.push(
-        `Kapela: ${artist.name} (sestava: ${mbData?.members?.length || 0}, AI texty: ${aiTexts ? "ANO" : "NE"})`
+        `Kapela: ${artist.name} | sestava: ${mbData?.members?.length || 0} | ${adbData.status} | ${aiRes.status}`
       );
       await sleep(1100);
     }
