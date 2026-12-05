@@ -9,7 +9,7 @@ datasource db {
 
 enum StreamType {
   CZ
-  WORLD
+  GLOBAL
 }
 
 model Artist {
@@ -25,7 +25,7 @@ model Artist {
   triviaEn     String?  @db.Text
   origin       String?
   formedYear   Int?
-  sources      String[] // Ověřené URL z muflon-duo-whitelist
+  sources      String[]
   isVerified   Boolean  @default(false)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -39,8 +39,8 @@ model Track {
   title        String
   mainArtistId String
   mainArtist   Artist   @relation(fields: [mainArtistId], references: [id], onDelete: Cascade)
-  featured     String[] // Pole hostů vpravo od ft. / feat.
-  rawArtist    String   // Původní celý řetězec z ID3 tagu
+  featured     String[]
+  rawArtist    String
   album        String?
   releaseYear  Int?
   triviaCs     String?  @db.Text
@@ -59,15 +59,15 @@ model PlayHistory {
   stream    StreamType
   trackId   String
   track     Track      @relation(fields: [trackId], references: [id], onDelete: Cascade)
-  playedAt  DateTime   @default(now()) // Vždy uloženo v UTC
+  playedAt  DateTime   @default(now())
 
   @@index([stream, playedAt(sort: Desc)])
 }
 
 model CalendarEvent {
   id            String   @id @default(cuid())
-  month         Int      // 1-12
-  day           Int      // 1-31
+  month         Int
+  day           Int
   year          Int?
   artistId      String?
   artist        Artist?  @relation(fields: [artistId], references: [id], onDelete: SetNull)
