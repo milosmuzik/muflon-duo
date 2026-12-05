@@ -6,8 +6,9 @@ export const dynamic = 'force-dynamic';
 
 export default async function HomePage() {
   const headersList = headers();
-  const host = headersList.get('host') || 'radiomuflon.com';
-  const isGlobal = host.includes('radiomuflon.com');
+  const host = headersList.get('host') || '';
+  const isCz = host.includes('radiomuflon.cz');
+  const isGlobal = !isCz;
   const streamType = isGlobal ? 'GLOBAL' : 'CZ';
 
   const recentPlays = await prisma.playHistory.findMany({
