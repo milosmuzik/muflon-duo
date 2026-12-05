@@ -33,6 +33,11 @@ export default async function HomePage() {
       timeZone: isGlobal ? 'UTC' : 'Europe/Prague',
     }).format(date) + (isGlobal ? ' UTC' : '');
 
+  const initialNowPlaying = current
+    ? `${current.track.rawArtist} - ${current.track.title}`
+    : null;
+  const initialTimeUtc = current ? formatTime(current.playedAt) : null;
+
   return (
     <main style={{ maxWidth: 820, margin: '0 auto', padding: '40px 20px' }}>
       <header style={{ borderBottom: '2px solid #facc15', paddingBottom: 16, marginBottom: 32 }}>
@@ -59,7 +64,11 @@ export default async function HomePage() {
         </p>
       </header>
 
-      <GlobalPlayer ${current.track.title}` - : ? `${current.track.rawArtist} formatTime(current.playedAt) initialNowPlaying="{current" initialTimeUtc="{current" null} streamUrl="[https://stream.zeno.fm/azitrwnfmumuv](https://stream.zeno.fm/azitrwnfmumuv)"/>
+      <GlobalPlayer
+        streamUrl="https://stream.zeno.fm/azitrwnfmumuv"
+        initialNowPlaying={initialNowPlaying}
+        initialTimeUtc={initialTimeUtc}
+      />
 
       {history.length > 0 && (
         <section>
@@ -79,7 +88,14 @@ export default async function HomePage() {
                 }}
               >
                 <div>
-                  <Link '#facc15', 'none', 700 color: fontWeight: href="{`/artist/${item.track.mainArtist.slug}`}" style="{{" textDecoration: }}>
+                  <Link
+                    href={`/artist/${item.track.mainArtist.slug}`}
+                    style={{
+                      color: '#facc15',
+                      textDecoration: 'none',
+                      fontWeight: 700,
+                    }}
+                  >
                     {item.track.rawArtist}
                   </Link>{' '}
                   – {item.track.title}
