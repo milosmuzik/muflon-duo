@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { headers } from 'next/headers';
 import { prisma } from '@/lib/prisma';
 import { GlobalPlayer } from '@/components/GlobalPlayer';
@@ -58,13 +59,7 @@ export default async function HomePage() {
         </p>
       </header>
 
-      <GlobalPlayer
-        streamUrl="https://stream.zeno.fm/azitrwnfmumuv"
-        initialNowPlaying={
-          current ? `${current.track.rawArtist} - ${current.track.title}` : null
-        }
-        initialTimeUtc={current ? formatTime(current.playedAt) : null}
-      />
+      <GlobalPlayer ${current.track.title}` - : ? `${current.track.rawArtist} formatTime(current.playedAt) initialNowPlaying="{current" initialTimeUtc="{current" null} streamUrl="[https://stream.zeno.fm/azitrwnfmumuv](https://stream.zeno.fm/azitrwnfmumuv)"/>
 
       {history.length > 0 && (
         <section>
@@ -84,7 +79,10 @@ export default async function HomePage() {
                 }}
               >
                 <div>
-                  <strong>{item.track.rawArtist}</strong> – {item.track.title}
+                  <Link '#facc15', 'none', 700 color: fontWeight: href="{`/artist/${item.track.mainArtist.slug}`}" style="{{" textDecoration: }}>
+                    {item.track.rawArtist}
+                  </Link>{' '}
+                  – {item.track.title}
                 </div>
                 <span style={{ color: '#71717a', whiteSpace: 'nowrap', fontSize: 14 }}>
                   {formatTime(item.playedAt)}
