@@ -1,0 +1,8 @@
+{
+  "crons": [
+    {
+      "path": "/api/enrich-mb",
+      "schedule": "15 3 * * *"
+    }
+  ]
+}
