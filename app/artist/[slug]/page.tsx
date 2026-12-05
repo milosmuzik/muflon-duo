@@ -42,7 +42,14 @@ export default async function ArtistPage({ params }: { params: { slug: string } 
   return (
     <main style={{ maxWidth: 820, margin: '0 auto', padding: '40px 20px' }}>
       <nav style={{ marginBottom: 24 }}>
-        <Link '#facc15', 'none', 600 color: fontWeight: href="/" style="{{" textDecoration: }}>
+        <Link
+          href="/"
+          style={{
+            color: '#facc15',
+            textDecoration: 'none',
+            fontWeight: 600,
+          }}
+        >
           ← {isGlobal ? 'Back to Live Stream' : 'Zpět na živé vysílání'}
         </Link>
       </nav>
