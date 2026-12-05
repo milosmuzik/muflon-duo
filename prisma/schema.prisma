@@ -18,26 +18,36 @@ enum ArtistType {
   FEMALE
 }
 
+enum CalendarEventType {
+  ALBUM_RELEASE    // Vydání studiového alba / singlu
+  MEMBER_BIRTH     // Narození člena kapely
+  MEMBER_DEATH     // Úmrtí člena kapely
+  TOUR_CONCERT     // První / poslední turné, koncert
+}
+
 model Artist {
-  id           String          @id @default(cuid())
-  name         String          @unique
-  slug         String          @unique
-  artistType   ArtistType      @default(BAND)
-  perexCs      String?
-  perexEn      String?
-  bioCs        String?
-  bioEn        String?
-  members      String[]        @default([])
-  triviaCs     String?
-  triviaEn     String?
-  origin       String?
-  formedYear   Int?
-  sources      String[]        @default([])
-  isVerified   Boolean         @default(false)
-  tracks       Track[]
-  events       CalendarEvent[]
-  createdAt    DateTime        @default(now())
-  updatedAt    DateTime        @updatedAt
+  id               String          @id @default(cuid())
+  mbid             String?         @unique // MusicBrainz ID kapely
+  name             String          @unique
+  slug             String          @unique
+  artistType       ArtistType      @default(BAND)
+  isCzOnly         Boolean         @default(false) // true = pouze pro CZ stream (5 % českých kapel)
+  perexCs          String?
+  perexEn          String?
+  bioCs            String?
+  bioEn            String?
+  members          String[]        @default([])
+  triviaCs         String?
+  triviaEn         String?
+  origin           String?
+  formedYear       Int?
+  sources          String[]        @default([])
+  isVerified       Boolean         @default(false)
+  calendarSyncedAt DateTime?       // Kdy byla kapela naposledy zkontrolována pro kalendář (null = nová kapela)
+  tracks           Track[]
+  events           CalendarEvent[]
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
 }
 
 model Track {
@@ -60,26 +70,35 @@ model Track {
 }
 
 model PlayHistory {
-  id        String     @id @default(cuid())
-  stream    StreamType
-  trackId   String
-  track     Track      @relation(fields: [trackId], references: [id], onDelete: Cascade)
-  playedAt  DateTime   @default(now())
+  id       String     @id @default(cuid())
+  stream   StreamType
+  trackId  String
+  track    Track      @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  playedAt DateTime   @default(now())
 
   @@index([stream, playedAt(sort: Desc)])
 }
 
 model CalendarEvent {
-  id            String   @id @default(cuid())
-  month         Int
-  day           Int
-  year          Int?
+  id            String            @id @default(cuid())
+  month         Int               // 1–12
+  day           Int               // 1–31
+  year          Int               // Přesný rok události (povinný pro výpočet výročí)
+  type          CalendarEventType @default(ALBUM_RELEASE)
+  isCzOnly      Boolean           @default(false) // true = zobrazit jen na radiomuflon.cz
+  isDeceased    Boolean           @default(false) // true = u narozenin formátovat jako "by se dožil" / "výročí narození"
   artistId      String?
-  artist        Artist?  @relation(fields: [artistId], references: [id], onDelete: SetNull)
+  artist        Artist?           @relation(fields: [artistId], references: [id], onDelete: SetNull)
+  
+  // Jádro věty bez úvodu "Dnes je X. výročí" a bez koncového data (doplní se dynamicky při výpočtu let)
+  // CZ příklad: "posledního koncertu skupiny Judas Priest, který odehrála v Londýně"
+  // EN příklad: "Judas Priest's final concert, played in London"
   descriptionCs String
   descriptionEn String
-  sources       String[] @default([])
-  createdAt     DateTime @default(now())
+  
+  sources       String[]          @default([])
+  createdAt     DateTime          @default(now())
 
-  @@index([month, day])
+  @@index([month, day, isCzOnly])
+  @@unique([month, day, year, type, descriptionEn])
 }
