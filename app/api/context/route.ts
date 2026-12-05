@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma"; // Uprav cestu podle tvého projektu (např. @/prisma nebo ../lib/prisma)
+import { prisma } from "@/lib/prisma";
 
-// CORS hlavičky pro volání z externích webů (radiomuflon.cz / .com)
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, OPTIONS",
@@ -12,7 +11,6 @@ export async function OPTIONS() {
   return NextResponse.json({}, { headers: corsHeaders });
 }
 
-// Pomocná funkce pro zjištění dne, měsíce a roku ve správném časovém pásmu
 function getDateParts(isCz: boolean) {
   const timeZone = isCz ? "Europe/Prague" : "UTC";
   const now = new Date();
@@ -33,13 +31,15 @@ function getDateParts(isCz: boolean) {
   };
 }
 
-// Formátování české věty pro kalendář
-function formatCalendarSentenceCs(event: {
-  year: number;
-  type: string;
-  isDeceased: boolean;
-  descriptionCs: string;
-}, currentYear: number): string {
+function formatCalendarSentenceCs(
+  event: {
+    year: number;
+    type: string;
+    isDeceased: boolean;
+    descriptionCs: string;
+  },
+  currentYear: number
+): string {
   const years = currentYear - event.year;
   const desc = event.descriptionCs.trim();
 
@@ -47,22 +47,23 @@ function formatCalendarSentenceCs(event: {
     return `${desc} (${event.year}).`;
   }
 
-  if (event.type === "MEMBER_BIRTH") {
-    return event.isDeceased
-      ? `Dnes by se ${desc} dožil ${years} let (${event.year}).`
-      : `Dnes slaví ${years}. narozeniny ${desc} (${event.year}).`;
+  if (event.type === "MEMBER_BIRTH" && event.isDeceased) {
+    const cleanDesc = desc.replace(/^narození\s+/i, "");
+    return `Dnes by oslavil(a) ${years}. narozeniny – ${cleanDesc} (${event.year}).`;
   }
 
   return `Dnes je ${years}. výročí ${desc} (${event.year}).`;
 }
 
-// Formátování anglické věty pro kalendář
-function formatCalendarSentenceEn(event: {
-  year: number;
-  type: string;
-  isDeceased: boolean;
-  descriptionEn: string;
-}, currentYear: number): string {
+function formatCalendarSentenceEn(
+  event: {
+    year: number;
+    type: string;
+    isDeceased: boolean;
+    descriptionEn: string;
+  },
+  currentYear: number
+): string {
   const years = currentYear - event.year;
   const desc = event.descriptionEn.trim();
 
@@ -79,7 +80,6 @@ function formatCalendarSentenceEn(event: {
   return `Today marks the ${getOrdinalEn(years)} anniversary of ${desc} (${event.year}).`;
 }
 
-// Anglické řadové číslovky (1st, 2nd, 3rd, 4th...)
 function getOrdinalEn(n: number): string {
   const s = ["th", "st", "nd", "rd"];
   const v = n % 100;
@@ -97,15 +97,14 @@ export async function GET(request: NextRequest) {
 
     const { day, month, year: currentYear } = getDateParts(isCz);
 
-    // 1. NAČTENÍ KALENDÁŘE PRO DNEŠNÍ DEN
     const rawEvents = await prisma.calendarEvent.findMany({
       where: {
         month,
         day,
-        ...(isCz ? {} : { isCzOnly: false }), // Na .com skryjeme čistě české události
+        ...(isCz ? {} : { isCzOnly: false }),
       },
       orderBy: {
-        year: "asc", // Od nejstaršího výročí po nejnovější
+        year: "asc",
       },
     });
 
@@ -119,12 +118,9 @@ export async function GET(request: NextRequest) {
       sources: ev.sources,
     }));
 
-    // 2. NAČTENÍ SKLADBY A KAPELY (pokud přišly v parametrech)
     let story = null;
 
     if (rawArtist && title) {
-      // Hledáme skladbu podle přesného názvu a rawArtist (case-insensitive)
-      // Fallback: pokud se neshoduje rawArtist (např. kvůli "feat."), zkusíme najít přes mainArtist.name
       const track = await prisma.track.findFirst({
         where: {
           title: { equals: title, mode: "insensitive" },
@@ -140,7 +136,6 @@ export async function GET(request: NextRequest) {
 
       if (track) {
         const artist = track.mainArtist;
-        // Spojíme unikátní ověřené zdroje ze skladby i kapely
         const combinedSources = Array.from(
           new Set([...(track.sources || []), ...(artist.sources || [])])
         );
@@ -153,9 +148,7 @@ export async function GET(request: NextRequest) {
           title: track.title,
           album: track.album,
           releaseYear: track.releaseYear,
-          // Text ke skladbě (pokud není, web může zobrazit perex/bio kapely)
           trackTrivia: isCz ? track.triviaCs : track.triviaEn,
-          // Informace o kapele
           artistInfo: {
             origin: artist.origin,
             formedYear: artist.formedYear,
@@ -183,7 +176,6 @@ export async function GET(request: NextRequest) {
         status: 200,
         headers: {
           ...corsHeaders,
-          // Krátká cache na Vercel Edge (60s), aby se ušetřily dotazy do DB při špičce
           "Cache-Control": "public, s-maxage=60, stale-while-revalidate=120",
         },
       }
