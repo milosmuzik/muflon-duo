@@ -12,44 +12,49 @@ enum StreamType {
   GLOBAL
 }
 
+enum ArtistType {
+  BAND
+  MALE
+  FEMALE
+}
+
 model Artist {
-  id           String   @id @default(cuid())
-  name         String   @unique
-  slug         String   @unique
-  perexCs      String?  @db.Text
-  perexEn      String?  @db.Text
-  bioCs        String?  @db.Text
-  bioEn        String?  @db.Text
-  members      String[]
-  triviaCs     String?  @db.Text
-  triviaEn     String?  @db.Text
+  id           String          @id @default(cuid())
+  name         String          @unique
+  slug         String          @unique
+  artistType   ArtistType      @default(BAND)
+  perexCs      String?
+  perexEn      String?
+  bioCs        String?
+  bioEn        String?
+  members      String[]        @default([])
+  triviaCs     String?
+  triviaEn     String?
   origin       String?
   formedYear   Int?
-  sources      String[]
-  isVerified   Boolean  @default(false)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-
+  sources      String[]        @default([])
+  isVerified   Boolean         @default(false)
   tracks       Track[]
   events       CalendarEvent[]
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
 }
 
 model Track {
-  id           String   @id @default(cuid())
+  id           String        @id @default(cuid())
   title        String
   mainArtistId String
-  mainArtist   Artist   @relation(fields: [mainArtistId], references: [id], onDelete: Cascade)
-  featured     String[]
+  mainArtist   Artist        @relation(fields: [mainArtistId], references: [id], onDelete: Cascade)
+  featured     String[]      @default([])
   rawArtist    String
   album        String?
   releaseYear  Int?
-  triviaCs     String?  @db.Text
-  triviaEn     String?  @db.Text
-  sources      String[]
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-
-  plays        PlayHistory[]
+  triviaCs     String?
+  triviaEn     String?
+  sources      String[]      @default([])
+  playHistory  PlayHistory[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
 
   @@unique([title, rawArtist])
 }
@@ -71,9 +76,9 @@ model CalendarEvent {
   year          Int?
   artistId      String?
   artist        Artist?  @relation(fields: [artistId], references: [id], onDelete: SetNull)
-  descriptionCs String   @db.Text
-  descriptionEn String   @db.Text
-  sources       String[]
+  descriptionCs String
+  descriptionEn String
+  sources       String[] @default([])
   createdAt     DateTime @default(now())
 
   @@index([month, day])
