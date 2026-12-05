@@ -14,7 +14,7 @@ export default async function HomePage() {
   const recentPlays = await prisma.playHistory.findMany({
     where: { stream: streamType },
     orderBy: { playedAt: 'desc' },
-    take: 15,
+    take: 6,
     include: {
       track: {
         include: { mainArtist: true },
