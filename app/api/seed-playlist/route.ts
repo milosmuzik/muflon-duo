@@ -28,6 +28,7 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const linesText: string = body.playlist || '';
+    const isCzOnly: boolean = Boolean(body.isCzOnly);
 
     if (!linesText.trim()) {
       return NextResponse.json({ error: 'Chybí obsah playlistu.' }, { status: 400 });
@@ -61,9 +62,18 @@ export async function POST(request: Request) {
       data: Array.from(uniqueArtists.entries()).map(([name, slug]) => ({
         name,
         slug,
+        isCzOnly,
       })),
       skipDuplicates: true,
     });
+
+    // Pokud se importuje ENG playlist, ujistíme se, že kapely v něm nejsou zamčené jako CZ_ONLY
+    if (!isCzOnly && uniqueArtists.size > 0) {
+      await prisma.artist.updateMany({
+        where: { name: { in: Array.from(uniqueArtists.keys()) } },
+        data: { isCzOnly: false },
+      });
+    }
 
     const allArtists = await prisma.artist.findMany({
       select: { id: true, name: true },
@@ -90,6 +100,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       ok: true,
+      isCzOnly,
       importedArtists: uniqueArtists.size,
       importedTracks: trackData.length,
     });
