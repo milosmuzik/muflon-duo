@@ -309,3 +309,12 @@ export async function POST() {
     return NextResponse.json({ error: 'Chyba při komunikaci s MusicBrainz.' }, { status: 500 });
   }
 }
+
+export async function GET(request: Request) {
+  const authHeader = request.headers.get('authorization');
+  if (process.env.CRON_SECRET && authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  return POST();
+}
