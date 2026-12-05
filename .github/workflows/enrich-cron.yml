@@ -1,0 +1,15 @@
+name: Muflon Duo Enrich Cron
+
+on:
+  schedule:
+    # Spouští se každých 15 minut (4x za hodinu) - bezpečně pod všemi limity
+    - cron: '*/15 * * * *'
+  workflow_dispatch: # Umožní ti spustit běh i ručně jedním kliknutím
+
+jobs:
+  enrich:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Zavolat enrich endpoint
+        run: |
+          curl -f -s -S "https://muflon-duo.vercel.app/api/cron/enrich?key=muflon2027"
