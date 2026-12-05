@@ -12,7 +12,6 @@ const MB_HEADERS = {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-// Ověří přesný formát YYYY-MM-DD (odfiltruje neúplná data typu "1986" nebo "1986-05")
 function parseFullDate(dateStr?: string | null): { year: number; month: number; day: number } | null {
   if (!dateStr) return null;
   const match = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -62,6 +61,21 @@ async function searchMusicBrainzArtist(artistName: string) {
   }
 }
 
+async function fetchPersonLifeSpan(personMbid: string) {
+  try {
+    const url = `https://musicbrainz.org/ws/2/artist/${personMbid}?fmt=json`;
+    const res = await fetch(url, { headers: MB_HEADERS, cache: 'no-store' });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return {
+      lifeSpan: data['life-span'] || {},
+      gender: (data.gender || '').toLowerCase(),
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function fetchArtistDetailsAndEvents(
   mbid: string,
   artistId: string,
@@ -70,7 +84,6 @@ async function fetchArtistDetailsAndEvents(
   isCzOnly: boolean
 ) {
   try {
-    // Načteme původní alba (release-groups) a vazby na členy (artist-rels) v jednom dotazu
     const url = `https://musicbrainz.org/ws/2/artist/${mbid}?inc=release-groups+artist-rels&fmt=json`;
     const res = await fetch(url, { headers: MB_HEADERS, cache: 'no-store' });
     if (!res.ok) return [];
@@ -91,7 +104,7 @@ async function fetchArtistDetailsAndEvents(
 
     const artistMbUrl = `https://musicbrainz.org/artist/${mbid}`;
 
-    // 1. Původní studiová alba (pouze primární typ "Album" bez vedlejších typů jako Live/Compilation/Remix)
+    // 1. Původní studiová alba
     const releaseGroups = Array.isArray(data['release-groups']) ? data['release-groups'] : [];
     for (const rg of releaseGroups) {
       if (rg['primary-type'] !== 'Album') continue;
@@ -117,7 +130,7 @@ async function fetchArtistDetailsAndEvents(
       });
     }
 
-    // 2. Sólista (narození a případné úmrtí přímo z profilu)
+    // 2. Sólista
     if (artistType === 'MALE' || artistType === 'FEMALE') {
       const lifeSpan = data['life-span'] || {};
       const birth = parseFullDate(lifeSpan.begin);
@@ -156,22 +169,37 @@ async function fetchArtistDetailsAndEvents(
       }
     }
 
-    // 3. Členové kapely (z relací "member of band")
+    // 3. Členové kapely (včetně dotažení chybějícího life-span z profilu člena)
     if (artistType === 'BAND' && Array.isArray(data.relations)) {
       const seenMemberIds = new Set<string>();
+      const memberRels = data.relations.filter(
+        (rel: { type?: string; artist?: { type?: string; id?: string } }) =>
+          rel.type === 'member of band' && rel.artist && rel.artist.type === 'Person' && rel.artist.id
+      );
 
-      for (const rel of data.relations) {
-        if (rel.type !== 'member of band' || !rel.artist || rel.artist.type !== 'Person') continue;
+      // Omezíme na max. 8 hlavních členů na kapelu, ať nevyčerpáme 60s limit Vercelu
+      for (const rel of memberRels.slice(0, 8)) {
         const member = rel.artist;
-        if (!member.id || seenMemberIds.has(member.id)) continue;
+        if (seenMemberIds.has(member.id)) continue;
         seenMemberIds.add(member.id);
 
-        const lifeSpan = member['life-span'] || {};
+        let lifeSpan = member['life-span'] || {};
+        let gender = (member.gender || '').toLowerCase();
+
+        // Pokud v relaci chybí kompletní datum narození/úmrtí, stáhneme přímo profil člena
+        if (!parseFullDate(lifeSpan.begin)) {
+          await sleep(1050);
+          const fullPerson = await fetchPersonLifeSpan(member.id);
+          if (fullPerson) {
+            lifeSpan = fullPerson.lifeSpan;
+            if (fullPerson.gender) gender = fullPerson.gender;
+          }
+        }
+
         const birth = parseFullDate(lifeSpan.begin);
         const death = parseFullDate(lifeSpan.end);
         const isDeceased = Boolean(lifeSpan.ended || death);
         const memberUrl = `https://musicbrainz.org/artist/${member.id}`;
-        const gender = (member.gender || '').toLowerCase();
         const roleCs = gender === 'female' ? 'členky' : 'člena';
 
         if (birth) {
@@ -214,12 +242,12 @@ async function fetchArtistDetailsAndEvents(
 
 export async function POST() {
   try {
-    // Najdeme interprety, kteří ještě nebyli synchronizováni pro kalendář (včetně nově přidaných kapel)
+    // Bezpečná dávka 4 kapel na 1 požadavek (kvůli 1s limitu MusicBrainz na profily členů)
     const pending = await prisma.artist.findMany({
       where: {
         calendarSyncedAt: null,
       },
-      take: 10, // Bezpečná dávka pro limit 60s a 1 req/s na MusicBrainz
+      take: 4,
       orderBy: { name: 'asc' },
     });
 
@@ -241,7 +269,6 @@ export async function POST() {
     let totalCreatedEvents = 0;
 
     for (const artist of pending) {
-      // Pokud už kapela má MBID, nemusíme ji znovu vyhledávat podle jména
       let mbid = artist.mbid;
       let artistType = artist.artistType;
       let origin = artist.origin;
@@ -250,7 +277,7 @@ export async function POST() {
 
       if (!mbid) {
         const searchResult = await searchMusicBrainzArtist(artist.name);
-        await sleep(1100);
+        await sleep(1050);
 
         if (searchResult) {
           mbid = searchResult.mbid;
@@ -269,7 +296,7 @@ export async function POST() {
           artistType,
           artist.isCzOnly
         );
-        await sleep(1100);
+        await sleep(1050);
 
         if (events.length > 0) {
           const created = await prisma.calendarEvent.createMany({
