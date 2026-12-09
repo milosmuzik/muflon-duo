@@ -2,9 +2,9 @@ name: Muflon Duo Enrich Cron
 
 on:
   schedule:
-    # Spouští se každých 15 minut (4x za hodinu) - bezpečně pod všemi limity
-    - cron: '*/15 * * * *'
-  workflow_dispatch: # Umožní ti spustit běh i ručně jedním kliknutím
+    # Každých 5 minut (nejrychlejší bezpečný interval GitHub Actions)
+    - cron: '*/5 * * * *'
+  workflow_dispatch: # Ruční spuštění jedním kliknutím
 
 jobs:
   enrich:
