@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 export const maxDuration = 300;
 
 const USER_AGENT = "RadioMuflon/2.0 (https://radiomuflon.com; info@radiomuflon.com)";
-const GEMINI_MODEL = "gemini-2.5-flash-lite";
+const GEMINI_MODEL = "gemini-3.5-flash-lite";
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Kompletní domény z muflon-duo-whitelist (Kategorie 1–4)
