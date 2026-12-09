@@ -368,7 +368,7 @@ Vrať čistý JSON bez markdown značek s přesně těmito klíči:
       },
       body: JSON.stringify({
         model: OPENAI_MODEL,
-        temperature: 0.0,
+        temperature: 1,
         response_format: { type: "json_object" },
         messages: [{ role: "user", content: prompt }],
       }),
@@ -413,7 +413,7 @@ Vrať čistý JSON:
       },
       body: JSON.stringify({
         model: OPENAI_MODEL,
-        temperature: 0.0,
+        temperature: 1,
         response_format: { type: "json_object" },
         messages: [{ role: "user", content: prompt }],
       }),
