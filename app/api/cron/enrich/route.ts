@@ -7,7 +7,6 @@ const USER_AGENT = "RadioMuflon/2.0 (https://radiomuflon.com; info@radiomuflon.c
 const OPENAI_MODEL = "gpt-6-luna";
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// Normalizace názvu kapely pro spolehlivé porovnání (řeší apostrofy, tečky, "The", atd.)
 function normalizeName(name: string): string {
   return name
     .toLowerCase()
@@ -38,13 +37,12 @@ const OFFICIAL_SOCIAL_DOMAINS = [
   "soundcloud.com",
 ];
 
-// 1. MusicBrainz: Hledá až 5 kandidátů, ověřuje přesnou shodu jména a vytahuje Discogs ID z relací
+// 1. MusicBrainz Artist
 async function fetchMusicBrainzArtist(mbid: string | null, name: string) {
   try {
     let targetMbid = mbid;
 
     if (!targetMbid) {
-      // Hledáme přesný výraz v uvozovkách i bez apostrofů
       const cleanQueryName = name.replace(/['’]/g, "");
       const searchUrl = `https://musicbrainz.org/ws/2/artist/?query=artist:"${encodeURIComponent(
         name
@@ -55,7 +53,6 @@ async function fetchMusicBrainzArtist(mbid: string | null, name: string) {
       const sData = await sRes.json();
 
       const candidates = Array.isArray(sData.artists) ? sData.artists : [];
-      // Vybereme pouze kandidáta, jehož normalizovaný název přesně sedí (zabrání záměně Mammoth WVH vs Mammoth Mammoth)
       const exactMatch = candidates.find(
         (c: any) => Number(c.score || 0) >= 85 && isSameArtistName(c.name, name)
       );
@@ -71,7 +68,6 @@ async function fetchMusicBrainzArtist(mbid: string | null, name: string) {
     if (!dRes.ok) return null;
     const dData = await dRes.json();
 
-    // Pojistka: i u existujícího MBID zkontrolujeme, že nejde o jinou kapelu
     if (dData.name && !isSameArtistName(dData.name, name)) {
       return null;
     }
@@ -89,7 +85,6 @@ async function fetchMusicBrainzArtist(mbid: string | null, name: string) {
         }
         const urlRes: string | undefined = rel.url?.resource;
         if (urlRes) {
-          // Získáme přímý odkaz na správný Discogs profil z MusicBrainz relací
           const discogsMatch = urlRes.match(/discogs\.com\/artist\/(\d+)/i);
           if (discogsMatch) {
             linkedDiscogsId = discogsMatch[1];
@@ -142,7 +137,7 @@ async function fetchMusicBrainzArtist(mbid: string | null, name: string) {
   }
 }
 
-// 2. Discogs REST API: Preferuje přímé ID z MusicBrainz, jinak ověřuje přesnou shodu jména
+// 2. Discogs Artist
 async function fetchDiscogsArtist(name: string, linkedDiscogsId: string | null) {
   const token = process.env.DISCOGS_TOKEN;
   if (!token) {
@@ -169,7 +164,6 @@ async function fetchDiscogsArtist(name: string, linkedDiscogsId: string | null) 
 
       const sData = await sRes.json();
       const results = Array.isArray(sData.results) ? sData.results : [];
-      // Discogs přidává k jmenovcům čísla jako "Mammoth (2)" -> očistíme před porovnáním
       const exactHit = results.find((r: any) => {
         const cleanTitle = String(r.title || "").replace(/\s*\(\d+\)$/, "");
         return isSameArtistName(cleanTitle, name);
@@ -212,7 +206,7 @@ async function fetchDiscogsArtist(name: string, linkedDiscogsId: string | null) 
   }
 }
 
-// 3. Songfacts (Whitelist kat. 1)
+// 3. Songfacts
 async function fetchSongfactsTrack(artistName: string, trackTitle: string) {
   try {
     const slugify = (s: string) =>
@@ -252,7 +246,7 @@ async function fetchSongfactsTrack(artistName: string, trackTitle: string) {
   }
 }
 
-// 4. MusicBrainz skladba: Hledá PŘÍSNĚ podle MBID kapely (arid) + časová pojistka podle roku vzniku kapely
+// 4. MusicBrainz Track
 async function fetchMusicBrainzTrack(params: {
   artistMbid: string | null;
   artistName: string;
@@ -261,7 +255,6 @@ async function fetchMusicBrainzTrack(params: {
 }) {
   try {
     const cleanTitle = params.trackTitle.replace(/['’"]/g, "");
-    // Pokud známe MBID kapely, hledáme VÝHRADNĚ v její diskografii (arid:)
     const query = params.artistMbid
       ? `recording:"${cleanTitle}" AND arid:${params.artistMbid}`
       : `recording:"${cleanTitle}" AND artist:"${params.artistName.replace(/['’"]/g, "")}"`;
@@ -275,11 +268,9 @@ async function fetchMusicBrainzTrack(params: {
     const studioCandidates: { title: string; date: string; year: number; recId: string }[] = [];
     let fallbackRelease: { title: string; year: number | null; recId: string } | null = null;
 
-    // Minimální přípustný rok vydání (rok vzniku kapely - 1, případně 1965)
     const minValidYear = params.formedYear ? params.formedYear - 1 : 1965;
 
     for (const rec of recordings) {
-      // Pokud jsme neměli MBID, ověříme shodu jména interpreta u nahrávky
       if (!params.artistMbid) {
         const creditNames: string[] = (rec["artist-credit"] || []).map((ac: any) => ac.name || ac.artist?.name || "");
         const matchesArtist = creditNames.some((cn) => isSameArtistName(cn, params.artistName));
@@ -293,7 +284,6 @@ async function fetchMusicBrainzTrack(params: {
         const yearMatch = r.date ? String(r.date).match(/^(\d{4})/) : null;
         const year = yearMatch ? Number(yearMatch[1]) : null;
 
-        // Časová pojistka: zahodíme alba vydaná před vznikem kapely (konec chyb z roku 1959)
         if (year && year < minValidYear) continue;
 
         const isPrimaryAlbum = r["release-group"]?.["primary-type"] === "Album";
@@ -338,7 +328,7 @@ async function fetchMusicBrainzTrack(params: {
   }
 }
 
-// 5. AI formátování kapely (čistý stylistický výstup bez hlášení "neuvedeno")
+// 5. AI formátování kapely
 async function formatArtistWithOpenAI(params: {
   artistName: string;
   origin: string | null;
@@ -410,7 +400,7 @@ Vrať čistý JSON bez markdown značek s přesně těmito klíči:
   }
 }
 
-// 6. Opravený AI překlad zajímavostí ze Songfacts (opraveno čtení OpenAI choices)
+// 6. AI překlad zajímavostí ze Songfacts
 async function formatTrackTriviaWithOpenAI(artistName: string, trackTitle: string, songfactsRaw: string) {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey || !songfactsRaw) return null;
@@ -442,7 +432,6 @@ Vrať čistý JSON:
     });
     if (!res.ok) return null;
     const data = await res.json();
-    // OPRAVA: správná cesta k odpovědi OpenAI API
     const text = data.choices?.[0]?.message?.content;
     return text ? JSON.parse(text) : null;
   } catch {
@@ -450,19 +439,106 @@ Vrať čistý JSON:
   }
 }
 
+// Jednorázové automatické vyčištění chybných záznamů (spouští se parametrem ?key=muflon2027&reset=1)
+async function resetBadRecords() {
+  const resetArtists = await prisma.artist.updateMany({
+    where: {
+      OR: [
+        { name: { in: ["Mammoth WVH", "Magnus Karlssons Free Fall"] } },
+        { bioCs: { contains: "nejsou uvedeny", mode: "insensitive" } },
+        { bioCs: { contains: "není uveden", mode: "insensitive" } },
+        { bioCs: { contains: "nejsou známa", mode: "insensitive" } },
+      ],
+    },
+    data: {
+      mbid: null,
+      perexCs: null,
+      perexEn: null,
+      bioCs: null,
+      bioEn: null,
+      members: [],
+      triviaCs: null,
+      triviaEn: null,
+      origin: null,
+      formedYear: null,
+      sources: [],
+      isVerified: false,
+      calendarSyncedAt: null,
+    },
+  });
+
+  // Najdeme skladby s podezřelým rokem vydání (starší než kapela nebo před rokem 1965)
+  const tracksWithArtists = await prisma.track.findMany({
+    where: {
+      OR: [
+        { mainArtist: { name: { in: ["Any Given Day", "Mammoth WVH", "Magnus Karlssons Free Fall"] } } },
+        { releaseYear: { not: null } },
+      ],
+    },
+    select: {
+      id: true,
+      releaseYear: true,
+      mainArtist: { select: { name: true, formedYear: true } },
+    },
+  });
+
+  const badTrackIds = tracksWithArtists
+    .filter((t) => {
+      if (["Any Given Day", "Mammoth WVH", "Magnus Karlssons Free Fall"].includes(t.mainArtist.name)) {
+        return true;
+      }
+      if (t.releaseYear !== null) {
+        if (t.releaseYear < 1965) return true;
+        if (t.mainArtist.formedYear && t.releaseYear < t.mainArtist.formedYear - 1) return true;
+      }
+      return false;
+    })
+    .map((t) => t.id);
+
+  const resetTracks =
+    badTrackIds.length > 0
+      ? await prisma.track.updateMany({
+          where: { id: { in: badTrackIds } },
+          data: {
+            album: null,
+            releaseYear: null,
+            triviaCs: null,
+            triviaEn: null,
+            sources: [],
+          },
+        })
+      : { count: 0 };
+
+  return {
+    resetArtistsCount: resetArtists.count,
+    resetTracksCount: resetTracks.count,
+  };
+}
+
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const key = searchParams.get("key");
+  const reset = searchParams.get("reset");
 
   if (key !== "muflon2027") {
     return NextResponse.json({ error: "Neplatný klíč" }, { status: 401 });
   }
 
-  const log: string[] = [];
-  const startedAt = Date.now();
-  const TIME_BUDGET_MS = 200_000;
-
   try {
+    // Pokud zavoláš cron s &reset=1, vyčistí rozbité záznamy a hned skončí
+    if (reset === "1") {
+      const cleanup = await resetBadRecords();
+      return NextResponse.json({
+        status: "reset_ok",
+        message: "Chybné záznamy byly vyčištěny a při příštím běhu se znovu vygenerují.",
+        ...cleanup,
+      });
+    }
+
+    const log: string[] = [];
+    const startedAt = Date.now();
+    const TIME_BUDGET_MS = 200_000;
+
     // 1. DOPLNĚNÍ KAPEL
     const artistsToEnrich = await prisma.artist.findMany({
       where: { isVerified: false },
@@ -529,7 +605,7 @@ export async function GET(request: NextRequest) {
       await sleep(1100);
     }
 
-    // 2. DOPLNĚNÍ SKLADEB (zpracujeme primárně ty, u kterých už máme ověřenou kapelu)
+    // 2. DOPLNĚNÍ SKLADEB
     const tracksToEnrich = await prisma.track.findMany({
       where: {
         album: null,
@@ -567,7 +643,6 @@ export async function GET(request: NextRequest) {
       await prisma.track.update({
         where: { id: track.id },
         data: {
-          // Prázdný řetězec "" značí "zkontrolováno, album nenalezeno", aby se skladba nezacyklila
           album: mbTrack?.album ?? "",
           releaseYear: mbTrack?.releaseYear ?? null,
           triviaCs: sfTrivia?.triviaCs || track.triviaCs,
