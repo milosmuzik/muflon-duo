@@ -512,6 +512,11 @@ async function resetBadRecords() {
         { bioCs: { contains: "nejsou uvedeny", mode: "insensitive" } },
         { bioCs: { contains: "není uveden", mode: "insensitive" } },
         { bioCs: { contains: "nejsou známa", mode: "insensitive" } },
+        // Sólisté, kteří mají naplněnou sestavu (špatná data ze starší logiky)
+        {
+          artistType: { in: ["MALE", "FEMALE"] },
+          members: { isEmpty: false },
+        },
       ],
     },
     data: {
