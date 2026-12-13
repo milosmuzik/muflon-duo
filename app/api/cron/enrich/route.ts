@@ -162,7 +162,7 @@ async function fetchMusicBrainzArtist(mbid: string | null, name: string) {
       mbid: targetMbid,
       linkedDiscogsId,
       origin: dData.area?.name || dData.country || null,
-      formedYear: isPerson ? null : beginYear,
+      formedYear: isPerson ? null : beginYear, // u sólistů formedYear neplníme
       birthYear: isPerson ? beginYear : null,
       artistType: detectedArtistType,
       isPerson,
@@ -176,5 +176,574 @@ async function fetchMusicBrainzArtist(mbid: string | null, name: string) {
   }
 }
 
-// The rest of the original file with updated formatArtistWithOpenAI and loop follows.
-// To keep the upload reliable, the full correct file is being restored from the local Phase 2 version.
+// 2. Discogs Artist
+async function fetchDiscogsArtist(name: string, linkedDiscogsId: string | null) {
+  const token = process.env.DISCOGS_TOKEN;
+  if (!token) {
+    return { profile: null, members: [], sourceUrl: null, status: "Discogs (bez tokenu)" };
+  }
+
+  const headers = {
+    "User-Agent": USER_AGENT,
+    Authorization: `Discogs token=${token}`,
+    Accept: "application/json",
+  };
+
+  try {
+    let artistId = linkedDiscogsId;
+
+    if (!artistId) {
+      const searchUrl = `https://api.discogs.com/database/search?q=${encodeURIComponent(
+        name
+      )}&type=artist&per_page=5`;
+      const sRes = await fetch(searchUrl, { headers });
+      if (!sRes.ok) {
+        return { profile: null, members: [], sourceUrl: null, status: `Discogs HTTP ${sRes.status}` };
+      }
+
+      const sData = await sRes.json();
+      const results = Array.isArray(sData.results) ? sData.results : [];
+      const exactHit = results.find((r: any) => {
+        const cleanTitle = String(r.title || "").replace(/\s*\(\d+\)$/, "");
+        return isSameArtistName(cleanTitle, name);
+      });
+
+      if (!exactHit?.id) {
+        return { profile: null, members: [], sourceUrl: null, status: "Discogs nenalezen (shoda jména)" };
+      }
+      artistId = String(exactHit.id);
+      await sleep(1000);
+    }
+
+    const detailUrl = `https://api.discogs.com/artists/${artistId}`;
+    const dRes = await fetch(detailUrl, { headers });
+    if (!dRes.ok) {
+      return { profile: null, members: [], sourceUrl: null, status: `Discogs detail HTTP ${dRes.status}` };
+    }
+
+    const dData = await dRes.json();
+    const cleanProfile = dData.profile
+      ? String(dData.profile)
+          .replace(/\[a=([^\]]+)\]/g, "$1")
+          .replace(/\[l=([^\]]+)\]/g, "$1")
+          .replace(/\[[^\]]+\]/g, "")
+          .trim()
+      : null;
+
+    const members: string[] = Array.isArray(dData.members)
+      ? dData.members.filter((m: any) => m.active !== false && m.name).map((m: any) => m.name)
+      : [];
+
+    return {
+      profile: cleanProfile && cleanProfile.length > 30 ? cleanProfile : null,
+      members: members.slice(0, 12),
+      sourceUrl: dData.uri || `https://www.discogs.com/artist/${artistId}`,
+      status: cleanProfile ? "Discogs OK" : "Discogs bez profilu",
+    };
+  } catch (e: any) {
+    return { profile: null, members: [], sourceUrl: null, status: `Discogs err: ${e?.message}` };
+  }
+}
+
+// 3. Songfacts
+async function fetchSongfactsTrack(artistName: string, trackTitle: string) {
+  try {
+    const slugify = (s: string) =>
+      s
+        .toLowerCase()
+        .replace(/['’]/g, "")
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "");
+
+    const url = `https://www.songfacts.com/facts/${slugify(artistName)}/${slugify(trackTitle)}`;
+    const res = await fetch(url, {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (compatible; RadioMuflon/2.0)",
+      },
+    });
+
+    if (!res.ok) return null;
+    const html = await res.text();
+
+    const textMatches = html.match(/<div class="inner">([\s\S]*?)<\/div>/gi);
+    if (!textMatches || textMatches.length === 0) return null;
+
+    const cleanFacts = textMatches
+      .slice(0, 3)
+      .map((block) => block.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim())
+      .filter((t) => t.length > 40)
+      .join("\n");
+
+    if (!cleanFacts) return null;
+
+    return {
+      rawFacts: cleanFacts.slice(0, 2500),
+      sourceUrl: url,
+    };
+  } catch {
+    return null;
+  }
+}
+
+// 4. MusicBrainz Track
+async function fetchMusicBrainzTrack(params: {
+  artistMbid: string | null;
+  artistName: string;
+  formedYear: number | null;
+  trackTitle: string;
+}) {
+  try {
+    const cleanTitle = params.trackTitle.replace(/['’"]/g, "");
+    const query = params.artistMbid
+      ? `recording:"${cleanTitle}" AND arid:${params.artistMbid}`
+      : `recording:"${cleanTitle}" AND artist:"${params.artistName.replace(/['’"]/g, "")}"`;
+
+    const url = `https://musicbrainz.org/ws/2/recording/?query=${encodeURIComponent(query)}&fmt=json&limit=25`;
+    const res = await fetch(url, { headers: { "User-Agent": USER_AGENT } });
+    if (!res.ok) return null;
+    const data = await res.json();
+
+    const recordings = data.recordings || [];
+    const studioCandidates: { title: string; date: string; year: number; recId: string }[] = [];
+    let fallbackRelease: { title: string; year: number | null; recId: string } | null = null;
+
+    const minValidYear = params.formedYear ? params.formedYear - 1 : 1965;
+
+    for (const rec of recordings) {
+      if (!params.artistMbid) {
+        const creditNames: string[] = (rec["artist-credit"] || []).map((ac: any) => ac.name || ac.artist?.name || "");
+        const matchesArtist = creditNames.some((cn) => isSameArtistName(cn, params.artistName));
+        if (!matchesArtist) continue;
+      }
+
+      const releases = rec.releases || [];
+      for (const r of releases) {
+        if (r.status !== "Official" || !r.title) continue;
+
+        const yearMatch = r.date ? String(r.date).match(/^(\d{4})/) : null;
+        const year = yearMatch ? Number(yearMatch[1]) : null;
+
+        if (year && year < minValidYear) continue;
+
+        const isPrimaryAlbum = r["release-group"]?.["primary-type"] === "Album";
+        const hasNoSecondaryTypes =
+          !r["release-group"]?.["secondary-types"] || r["release-group"]["secondary-types"].length === 0;
+        const isNotCompilationTitle = !/hits|best of|sampler|live|collection|anthology|remaster/i.test(r.title);
+
+        if (isPrimaryAlbum && hasNoSecondaryTypes && r.date && year && isNotCompilationTitle) {
+          studioCandidates.push({
+            title: r.title,
+            date: String(r.date),
+            year,
+            recId: rec.id,
+          });
+        } else if (!fallbackRelease && year && isNotCompilationTitle) {
+          fallbackRelease = { title: r.title, year, recId: rec.id };
+        }
+      }
+    }
+
+    if (studioCandidates.length > 0) {
+      studioCandidates.sort((a, b) => a.date.localeCompare(b.date));
+      const earliest = studioCandidates[0];
+      return {
+        album: earliest.title,
+        releaseYear: earliest.year,
+        sourceUrl: `https://musicbrainz.org/recording/${earliest.recId}`,
+      };
+    }
+
+    if (fallbackRelease) {
+      return {
+        album: fallbackRelease.title,
+        releaseYear: fallbackRelease.year,
+        sourceUrl: `https://musicbrainz.org/recording/${fallbackRelease.recId}`,
+      };
+    }
+
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+// 5. AI formátování kapely
+async function formatArtistWithOpenAI(params: {
+  artistName: string;
+  origin: string | null;
+  formedYear: number | null;
+  birthYear: number | null;
+  artistType: "BAND" | "MALE" | "FEMALE";
+  members: string[];
+  albums: string[];
+  verifiedText: string | null;
+}) {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) return { data: null, status: "Chybí OPENAI_API_KEY" };
+
+  const hasData =
+    params.verifiedText ||
+    params.origin ||
+    params.formedYear ||
+    params.birthYear ||
+    params.members.length > 0 ||
+    params.albums.length > 0;
+  if (!hasData) return { data: null, status: "Bez ověřených dat" };
+
+  const isSolo = params.artistType !== "BAND";
+  const typeLabelCs = isSolo
+    ? params.artistType === "FEMALE"
+      ? "sólistka (zpěvačka/hudebnice)"
+      : "sólista (zpěvák/hudebník)"
+    : "kapela";
+
+  const typeLabelEn = isSolo
+    ? params.artistType === "FEMALE"
+      ? "female solo artist"
+      : "male solo artist"
+    : "band";
+
+  const yearInfo = isSolo
+    ? params.birthYear
+      ? `rok narození: ${params.birthYear}`
+      : "rok narození: neznámý"
+    : params.formedYear
+    ? `rok vzniku: ${params.formedYear}`
+    : "rok vzniku: neznámý";
+
+  const prompt = `Jsi hudební redaktor rockového a metalového rádia. Zpracuj POUZE níže uvedená ověřená fakta o ${typeLabelCs} "${params.artistName}".
+PŘÍSNÝ ZÁKAZ VYMÝŠLENÍ: Nesmíš přidat žádné informace, roky, alba ani fakta, která nejsou výslovně uvedena níže.
+DŮLEŽITÉ: Piš přirozeně a čtivě. Nikdy nepiš věty typu „chybí“, „není uvedeno“ nebo „nejsou známa“. Pokud je údajů málo, napiš krátký, věcný text jen z toho, co máš.
+
+Typ: ${typeLabelEn}
+Ověřená data:
+- Původ: ${params.origin || "neuveden"}
+- ${yearInfo}
+- Sestava / členové: ${params.members.length > 0 ? params.members.join(", ") : "neuvedena"}
+- Studiová alba: ${params.albums.length > 0 ? params.albums.join(", ") : "neuvedena"}
+- Ověřený text:
+${params.verifiedText || "pouze strukturovaná fakta výše"}
+
+Vrať čistý JSON bez markdown značek s přesně těmito klíči:
+{
+  "perexCs": "Stručné, přirozené představení v češtině (1-2 věty).",
+  "perexEn": "Concise, natural introduction in English (1-2 sentences).",
+  "bioCs": "Čtivý profil v češtině (1-2 odstavce, pouze z ověřených faktů). U sólistů používej správné rody.",
+  "bioEn": "Readable profile in English (1-2 paragraphs, strictly based on provided facts).",
+  "triviaCs": "Jedna konkrétní zajímavost ze zdrojového textu v češtině (nebo null).",
+  "triviaEn": "One specific trivia fact from the source text in English (or null)."
+}`;
+
+  try {
+    const res = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model: OPENAI_MODEL,
+        temperature: 0.3,
+        response_format: { type: "json_object" },
+        messages: [{ role: "user", content: prompt }],
+      }),
+    });
+
+    if (!res.ok) {
+      const errBody = await res.text();
+      return { data: null, status: `AI HTTP ${res.status}: ${errBody.slice(0, 100)}` };
+    }
+
+    const data = await res.json();
+    const text = data.choices?.[0]?.message?.content;
+    if (!text) return { data: null, status: "Prázdná odpověď z OpenAI" };
+
+    return { data: JSON.parse(text), status: "AI OK" };
+  } catch (e: any) {
+    return { data: null, status: `AI err: ${e?.message}` };
+  }
+}
+
+// 6. AI překlad zajímavostí ze Songfacts
+async function formatTrackTriviaWithOpenAI(artistName: string, trackTitle: string, songfactsRaw: string) {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey || !songfactsRaw) return null;
+
+  const prompt = `Zpracuj POUZE níže uvedená ověřená fakta ze Songfacts ke skladbě "${artistName} – ${trackTitle}".
+Nesmíš přidat žádné vlastní informace mimo dodaný text.
+Text ze Songfacts:
+${songfactsRaw}
+
+Vrať čistý JSON:
+{
+  "triviaCs": "Stručná, čtivá zajímavost o skladbě v češtině (2-3 věty).",
+  "triviaEn": "Concise, engaging trivia about the song in English (2-3 sentences)."
+}`;
+
+  try {
+    const res = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model: OPENAI_MODEL,
+        temperature: 0.3,
+        response_format: { type: "json_object" },
+        messages: [{ role: "user", content: prompt }],
+      }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const text = data.choices?.[0]?.message?.content;
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return null;
+  }
+}
+
+// Jednorázové automatické vyčištění chybných záznamů (spouští se parametrem ?key=muflon2027&reset=1)
+async function resetBadRecords() {
+  const resetArtists = await prisma.artist.updateMany({
+    where: {
+      OR: [
+        { name: { in: ["Mammoth WVH", "Magnus Karlssons Free Fall"] } },
+        { bioCs: { contains: "nejsou uvedeny", mode: "insensitive" } },
+        { bioCs: { contains: "není uveden", mode: "insensitive" } },
+        { bioCs: { contains: "nejsou známa", mode: "insensitive" } },
+      ],
+    },
+    data: {
+      mbid: null,
+      perexCs: null,
+      perexEn: null,
+      bioCs: null,
+      bioEn: null,
+      members: [],
+      triviaCs: null,
+      triviaEn: null,
+      origin: null,
+      formedYear: null,
+      sources: [],
+      isVerified: false,
+      calendarSyncedAt: null,
+    },
+  });
+
+  // Najdeme skladby s podezřelým rokem vydání (starší než kapela nebo před rokem 1965)
+  const tracksWithArtists = await prisma.track.findMany({
+    where: {
+      OR: [
+        { mainArtist: { name: { in: ["Any Given Day", "Mammoth WVH", "Magnus Karlssons Free Fall"] } } },
+        { releaseYear: { not: null } },
+      ],
+    },
+    select: {
+      id: true,
+      releaseYear: true,
+      mainArtist: { select: { name: true, formedYear: true } },
+    },
+  });
+
+  const badTrackIds = tracksWithArtists
+    .filter((t) => {
+      if (["Any Given Day", "Mammoth WVH", "Magnus Karlssons Free Fall"].includes(t.mainArtist.name)) {
+        return true;
+      }
+      if (t.releaseYear !== null) {
+        if (t.releaseYear < 1965) return true;
+        if (t.mainArtist.formedYear && t.releaseYear < t.mainArtist.formedYear - 1) return true;
+      }
+      return false;
+    })
+    .map((t) => t.id);
+
+  const resetTracks =
+    badTrackIds.length > 0
+      ? await prisma.track.updateMany({
+          where: { id: { in: badTrackIds } },
+          data: {
+            album: null,
+            releaseYear: null,
+            triviaCs: null,
+            triviaEn: null,
+            sources: [],
+          },
+        })
+      : { count: 0 };
+
+  return {
+    resetArtistsCount: resetArtists.count,
+    resetTracksCount: resetTracks.count,
+  };
+}
+
+export async function GET(request: NextRequest) {
+  const { searchParams } = new URL(request.url);
+  const key = searchParams.get("key");
+  const reset = searchParams.get("reset");
+
+  if (key !== "muflon2027") {
+    return NextResponse.json({ error: "Neplatný klíč" }, { status: 401 });
+  }
+
+  try {
+    // Pokud zavoláš cron s &reset=1, vyčistí rozbité záznamy a hned skončí
+    if (reset === "1") {
+      const cleanup = await resetBadRecords();
+      return NextResponse.json({
+        status: "reset_ok",
+        message: "Chybné záznamy byly vyčištěny a při příštím běhu se znovu vygenerují.",
+        ...cleanup,
+      });
+    }
+
+    const log: string[] = [];
+    const startedAt = Date.now();
+    const TIME_BUDGET_MS = 200_000;
+
+    // 1. DOPLNĚNÍ KAPEL
+    const artistsToEnrich = await prisma.artist.findMany({
+      where: { isVerified: false },
+      take: 4,
+      orderBy: { createdAt: "asc" },
+    });
+
+    for (const artist of artistsToEnrich) {
+      if (Date.now() - startedAt > TIME_BUDGET_MS) break;
+
+      const mbData = await fetchMusicBrainzArtist(artist.mbid, artist.name);
+      await sleep(1100);
+      const discogsData = await fetchDiscogsArtist(artist.name, mbData?.linkedDiscogsId || null);
+
+      const newSources = new Set(artist.sources || []);
+      if (mbData?.sourceUrl) newSources.add(mbData.sourceUrl);
+      if (discogsData.sourceUrl) newSources.add(discogsData.sourceUrl);
+      if (mbData?.officialUrls) {
+        mbData.officialUrls.forEach((u) => newSources.add(u));
+      }
+
+      const verifiedText = discogsData.profile;
+      const textSourceLabel = discogsData.status;
+
+      const finalOrigin = artist.origin || mbData?.origin || null;
+      // formedYear jen pro kapely; u sólistů necháváme null (narození jde do bio přes birthYear)
+      const finalFormedYear = mbData?.isPerson
+        ? null
+        : artist.formedYear || mbData?.formedYear || null;
+      const finalArtistType = mbData?.artistType || artist.artistType || "BAND";
+      const finalMembers =
+        mbData?.members && mbData.members.length > 0
+          ? mbData.members
+          : discogsData.members.length > 0 && !mbData?.isPerson
+          ? discogsData.members
+          : artist.members;
+
+      const aiRes = await formatArtistWithOpenAI({
+        artistName: artist.name,
+        origin: finalOrigin,
+        formedYear: finalFormedYear,
+        birthYear: mbData?.birthYear || null,
+        artistType: finalArtistType as "BAND" | "MALE" | "FEMALE",
+        members: finalMembers,
+        albums: mbData?.albums || [],
+        verifiedText,
+      });
+
+      await prisma.artist.update({
+        where: { id: artist.id },
+        data: {
+          mbid: artist.mbid || mbData?.mbid || null,
+          artistType: finalArtistType,
+          origin: finalOrigin,
+          formedYear: finalFormedYear,
+          members: finalMembers,
+          perexCs: aiRes.data?.perexCs || artist.perexCs,
+          perexEn: aiRes.data?.perexEn || artist.perexEn,
+          bioCs: aiRes.data?.bioCs || artist.bioCs,
+          bioEn: aiRes.data?.bioEn || artist.bioEn,
+          triviaCs: aiRes.data?.triviaCs || artist.triviaCs,
+          triviaEn: aiRes.data?.triviaEn || artist.triviaEn,
+          sources: Array.from(newSources),
+          isVerified: true,
+        },
+      });
+
+      log.push(
+        `Kapela: ${artist.name} | typ: ${finalArtistType} | MB: ${mbData ? "OK" : "nenalezen"} | sestava: ${finalMembers.length} | ${textSourceLabel} | ${aiRes.status}`
+      );
+      await sleep(1100);
+    }
+
+    // 2. DOPLNĚNÍ SKLADEB
+    const tracksToEnrich = await prisma.track.findMany({
+      where: {
+        album: null,
+        releaseYear: null,
+      },
+      include: { mainArtist: true },
+      take: 8,
+      orderBy: [{ mainArtist: { isVerified: "desc" } }, { createdAt: "asc" }],
+    });
+
+    for (const track of tracksToEnrich) {
+      if (Date.now() - startedAt > TIME_BUDGET_MS) break;
+
+      const mbTrack = await fetchMusicBrainzTrack({
+        artistMbid: track.mainArtist.mbid,
+        artistName: track.mainArtist.name,
+        formedYear: track.mainArtist.formedYear,
+        trackTitle: track.title,
+      });
+      const sfTrack = await fetchSongfactsTrack(track.mainArtist.name, track.title);
+
+      const newSources = new Set(track.sources || []);
+      if (mbTrack?.sourceUrl) newSources.add(mbTrack.sourceUrl);
+      if (sfTrack?.sourceUrl) newSources.add(sfTrack.sourceUrl);
+
+      let sfTrivia = null;
+      if (sfTrack?.rawFacts) {
+        sfTrivia = await formatTrackTriviaWithOpenAI(
+          track.mainArtist.name,
+          track.title,
+          sfTrack.rawFacts
+        );
+      }
+
+      await prisma.track.update({
+        where: { id: track.id },
+        data: {
+          album: mbTrack?.album ?? "",
+          releaseYear: mbTrack?.releaseYear ?? null,
+          triviaCs: sfTrivia?.triviaCs || track.triviaCs,
+          triviaEn: sfTrivia?.triviaEn || track.triviaEn,
+          sources: Array.from(newSources),
+        },
+      });
+
+      log.push(
+        `Skladba: ${track.mainArtist.name} – ${track.title} -> ${
+          mbTrack ? `${mbTrack.album} (${mbTrack.releaseYear})` : "bez alba"
+        }${sfTrivia ? " + Songfacts" : ""}`
+      );
+      await sleep(1100);
+    }
+
+    const remainingArtists = await prisma.artist.count({ where: { isVerified: false } });
+    const remainingTracks = await prisma.track.count({ where: { album: null, releaseYear: null } });
+
+    return NextResponse.json({
+      status: "ok",
+      model: OPENAI_MODEL,
+      processed: log,
+      remaining: {
+        artists: remainingArtists,
+        tracks: remainingTracks,
+      },
+    });
+  } catch (error) {
+    console.error("Enrich cron error:", error);
+    return NextResponse.json({ error: "Chyba při zpracování dávky" }, { status: 500 });
+  }
+}
