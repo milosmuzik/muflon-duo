@@ -638,7 +638,7 @@ export async function GET(request: NextRequest) {
     const artistsToEnrich = await prisma.artist.findMany({
       where: { isVerified: false },
       take: 4,
-      orderBy: { createdAt: "asc" },
+      orderBy: { updatedAt: "desc" },
     });
 
     for (const artist of artistsToEnrich) {
