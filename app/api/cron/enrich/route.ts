@@ -161,7 +161,7 @@ async function fetchMusicBrainzArtist(mbid: string | null, name: string) {
     return {
       mbid: targetMbid,
       linkedDiscogsId,
-      origin: dData.area?.name || dData.country || null,
+      origin: dData.area?.name || dData["begin-area"]?.name || dData.country || null,
       formedYear: beginYear, // u sólistů = rok narození, u kapel = rok vzniku
       birthYear: isPerson ? beginYear : null,
       artistType: detectedArtistType,
