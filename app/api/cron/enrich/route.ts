@@ -508,7 +508,7 @@ async function resetBadRecords() {
   const resetArtists = await prisma.artist.updateMany({
     where: {
       OR: [
-        { name: { in: ["Mammoth WVH", "Magnus Karlssons Free Fall"] } },
+        { name: { in: ["Mammoth WVH", "Magnus Karlssons Free Fall", "Myles Kennedy", "Michael Romeo", "Mike Tramp"] } },
         { bioCs: { contains: "nejsou uvedeny", mode: "insensitive" } },
         { bioCs: { contains: "není uveden", mode: "insensitive" } },
         { bioCs: { contains: "nejsou známa", mode: "insensitive" } },
