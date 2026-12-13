@@ -63,9 +63,12 @@ export default async function StavPage({
   const trackPercent =
     totalTracks > 0 ? Math.round((processedTracks / totalTracks) * 100) : 0;
 
-  // Odhad času při běhu cronu 4x za hodinu (3 položky na běh = 12 položek / hodinu)
-  const hoursLeftArtists = Math.ceil(remainingArtists / 12);
-  const hoursLeftTracks = Math.ceil(remainingTracks / 12);
+  // Cron běží každých 5 minut (12×/hod). Batch 4 kapely na běh.
+  // Reálný průchod je nižší kvůli rate limitům a časovému budgetu, odhad používá konzervativní 36 kapel/hod.
+  const artistsPerHour = 36;
+  const tracksPerHour = 48;
+  const hoursLeftArtists = remainingArtists > 0 ? Math.ceil(remainingArtists / artistsPerHour) : 0;
+  const hoursLeftTracks = remainingTracks > 0 ? Math.ceil(remainingTracks / tracksPerHour) : 0;
 
   return (
     <main className="min-h-screen bg-neutral-950 text-neutral-100 p-6 md:p-10 font-sans">
@@ -76,7 +79,7 @@ export default async function StavPage({
               Rádio Muflon — Stav naplnění databáze
             </h1>
             <p className="text-neutral-400 text-sm mt-1">
-              Automatický cron běží každých 15 minut (3 kapely + 3 skladby na dávku)
+              Automatický cron běží každých 5 minut (GitHub Actions). Batch: až 4 kapely na běh + skladby.
             </p>
           </div>
           <a
