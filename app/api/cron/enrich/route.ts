@@ -413,7 +413,7 @@ async function formatArtistWithOpenAI(params: {
 
   const prompt = `Jsi hudební redaktor rockového a metalového rádia. Zpracuj POUZE níže uvedená ověřená fakta o ${typeLabelCs} "${params.artistName}".
 PŘÍSNÝ ZÁKAZ VYMÝŠLENÍ: Nesmíš přidat žádné informace, roky, alba ani fakta, která nejsou výslovně uvedena níže.
-DŮLEŽITÉ: Piš přirozeně a čtivě. Nikdy nepiš věty typu „chybí“, „není uvedeno“ nebo „nejsou známa“. Pokud je údajů málo, napiš krátký, věcný text jen z toho, co máš.
+DŮLEŽITÉ: Piš přirozeně, čtivě a plynule. Nikdy nepiš věty typu „chybí“, „není uvedeno“, „nejsou známa“ nebo „údaje nejsou k dispozici“. Pokud je údajů málo, napiš krátký, věcný text jen z toho, co máš. U sólistů používej správné rody a přirozené formulace (např. „americký zpěvák a kytarista“).
 
 Typ: ${typeLabelEn}
 Ověřená data:
@@ -426,11 +426,11 @@ ${params.verifiedText || "pouze strukturovaná fakta výše"}
 
 Vrať čistý JSON bez markdown značek s přesně těmito klíči:
 {
-  "perexCs": "Stručné, přirozené představení v češtině (1-2 věty).",
-  "perexEn": "Concise, natural introduction in English (1-2 sentences).",
-  "bioCs": "Čtivý profil v češtině (1-2 odstavce, pouze z ověřených faktů). U sólistů používej správné rody.",
-  "bioEn": "Readable profile in English (1-2 paragraphs, strictly based on provided facts).",
-  "triviaCs": "Jedna konkrétní zajímavost ze zdrojového textu v češtině (nebo null).",
+  "perexCs": "Stručné, přirozené a čtivé představení v češtině (1-2 věty).",
+  "perexEn": "Concise, natural and readable introduction in English (1-2 sentences).",
+  "bioCs": "Čtivý, plynulý profil v češtině (1-2 odstavce, pouze z ověřených faktů). U sólistů používej správné rody.",
+  "bioEn": "Readable, flowing profile in English (1-2 paragraphs, strictly based on provided facts).",
+  "triviaCs": "Jedna konkrétní zajímavost ze zdrojového textu v češtině (nebo null, pokud nic výrazného není).",
   "triviaEn": "One specific trivia fact from the source text in English (or null)."
 }`;
 
