@@ -27,6 +27,8 @@ export default async function ArtistPage({ params }: { params: { slug: string } 
   const bio = isGlobal ? artist.bioEn : artist.bioCs;
   const trivia = isGlobal ? artist.triviaEn : artist.triviaCs;
 
+  const isSolo = artist.artistType === 'MALE' || artist.artistType === 'FEMALE';
+
   const typeLabel = isGlobal
     ? artist.artistType === 'FEMALE'
       ? 'SOLO ARTIST (FEMALE)'
@@ -38,6 +40,24 @@ export default async function ArtistPage({ params }: { params: { slug: string } 
     : artist.artistType === 'MALE'
     ? 'SÓLOVÝ ZPĚVÁK / HUDEBNÍK'
     : 'KAPELA / PROJEKT';
+
+  const yearLabel = artist.formedYear
+    ? isSolo
+      ? isGlobal
+        ? `Born ${artist.formedYear}`
+        : `Narozen ${artist.formedYear}`
+      : isGlobal
+      ? `Est. ${artist.formedYear}`
+      : `Od roku ${artist.formedYear}`
+    : null;
+
+  const membersLabel = isSolo
+    ? isGlobal
+      ? 'ASSOCIATED'
+      : 'SPOJENO S'
+    : isGlobal
+    ? 'LINEUP / MEMBERS'
+    : 'SESTAVA';
 
   return (
     <main style={{ maxWidth: 820, margin: '0 auto', padding: '40px 20px' }}>
@@ -81,7 +101,7 @@ export default async function ArtistPage({ params }: { params: { slug: string } 
               {artist.origin}
             </span>
           )}
-          {artist.formedYear && (
+          {yearLabel && (
             <span
               style={{
                 backgroundColor: '#27272a',
@@ -91,7 +111,7 @@ export default async function ArtistPage({ params }: { params: { slug: string } 
                 fontSize: 12,
               }}
             >
-              {isGlobal ? `Est. ${artist.formedYear}` : `Od roku ${artist.formedYear}`}
+              {yearLabel}
             </span>
           )}
         </div>
@@ -129,7 +149,7 @@ export default async function ArtistPage({ params }: { params: { slug: string } 
       {artist.members.length > 0 && (
         <section style={{ marginBottom: 28 }}>
           <h2 style={{ fontSize: 14, color: '#a1a1aa', letterSpacing: 1, marginBottom: 10 }}>
-            {isGlobal ? 'LINEUP / MEMBERS' : 'SESTAVA'}
+            {membersLabel}
           </h2>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             {artist.members.map((member) => (
