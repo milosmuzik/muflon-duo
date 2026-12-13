@@ -588,12 +588,38 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const key = searchParams.get("key");
   const reset = searchParams.get("reset");
+  const reprocess = searchParams.get("reprocess");
 
   if (key !== "muflon2027") {
     return NextResponse.json({ error: "Neplatný klíč" }, { status: 401 });
   }
 
   try {
+    // Cílené přepracování konkrétního umělce podle jména
+    if (reprocess) {
+      const names = reprocess.split(",").map((n) => n.trim()).filter(Boolean);
+      const result = await prisma.artist.updateMany({
+        where: { name: { in: names } },
+        data: {
+          isVerified: false,
+          members: [],
+          perexCs: null,
+          perexEn: null,
+          bioCs: null,
+          bioEn: null,
+          triviaCs: null,
+          triviaEn: null,
+          formedYear: null,
+          origin: null,
+        },
+      });
+      return NextResponse.json({
+        status: "reprocess_queued",
+        message: `Označeno k přepracování: ${result.count} záznamů`,
+        names,
+      });
+    }
+
     // Pokud zavoláš cron s &reset=1, vyčistí rozbité záznamy a hned skončí
     if (reset === "1") {
       const cleanup = await resetBadRecords();
