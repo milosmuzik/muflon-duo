@@ -153,7 +153,7 @@ async function fetchMusicBrainzArtist(mbid: string | null, name: string) {
       }
     }
 
-    // U osob bereme life-span.begin jako rok narození (ne jako formedYear)
+    // U osob bereme life-span.begin jako rok narození (uložíme do formedYear, UI rozliší podle artistType)
     const beginYear = dData["life-span"]?.begin
       ? Number(String(dData["life-span"].begin).slice(0, 4))
       : null;
@@ -162,7 +162,7 @@ async function fetchMusicBrainzArtist(mbid: string | null, name: string) {
       mbid: targetMbid,
       linkedDiscogsId,
       origin: dData.area?.name || dData.country || null,
-      formedYear: isPerson ? null : beginYear, // u sólistů formedYear neplníme
+      formedYear: beginYear, // u sólistů = rok narození, u kapel = rok vzniku
       birthYear: isPerson ? beginYear : null,
       artistType: detectedArtistType,
       isPerson,
@@ -628,10 +628,8 @@ export async function GET(request: NextRequest) {
       const textSourceLabel = discogsData.status;
 
       const finalOrigin = artist.origin || mbData?.origin || null;
-      // formedYear jen pro kapely; u sólistů necháváme null (narození jde do bio přes birthYear)
-      const finalFormedYear = mbData?.isPerson
-        ? null
-        : artist.formedYear || mbData?.formedYear || null;
+      // formedYear: u kapel rok vzniku, u sólistů rok narození (UI rozliší popisek)
+      const finalFormedYear = mbData?.formedYear || artist.formedYear || null;
       const finalArtistType = mbData?.artistType || artist.artistType || "BAND";
       const finalMembers =
         mbData?.members && mbData.members.length > 0
