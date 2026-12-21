@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { redirect } from "next/navigation";
+import { ArtistType } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +13,7 @@ export default async function StavPage({
     redirect("/");
   }
 
-  const typeFilter = searchParams.type === "solo" ? ["MALE", "FEMALE"] : searchParams.type === "band" ? ["BAND"] : undefined;
+  const typeFilter: ArtistType[] | undefined = searchParams.type === "solo" ? ["MALE", "FEMALE"] : searchParams.type === "band" ? ["BAND"] : undefined;
 
   const [
     totalArtists,
