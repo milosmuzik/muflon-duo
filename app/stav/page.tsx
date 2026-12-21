@@ -6,11 +6,13 @@ export const dynamic = "force-dynamic";
 export default async function StavPage({
   searchParams,
 }: {
-  searchParams: { key?: string };
+  searchParams: { key?: string; type?: string };
 }) {
   if (searchParams?.key !== "muflon2027") {
     redirect("/");
   }
+
+  const typeFilter = searchParams.type === "solo" ? ["MALE", "FEMALE"] : searchParams.type === "band" ? ["BAND"] : undefined;
 
   const [
     totalArtists,
@@ -42,7 +44,10 @@ export default async function StavPage({
       },
     }),
     prisma.artist.findMany({
-      where: { isVerified: true },
+      where: {
+        isVerified: true,
+        ...(typeFilter ? { artistType: { in: typeFilter } } : {}),
+      },
       orderBy: { updatedAt: "desc" },
       take: 5,
     }),
@@ -160,6 +165,11 @@ export default async function StavPage({
 
         <section className="space-y-4">
           <h2 className="text-xl font-bold text-yellow-400">Posledních 5 zpracovaných kapel (kontrola kvality)</h2>
+          <div className="flex gap-2 text-sm">
+            <a href="/stav?key=muflon2027" className={`px-3 py-1 rounded ${!searchParams.type ? 'bg-yellow-400 text-neutral-950' : 'bg-neutral-800 text-neutral-300'}`}>Vše</a>
+            <a href="/stav?key=muflon2027&type=solo" className={`px-3 py-1 rounded ${searchParams.type === 'solo' ? 'bg-yellow-400 text-neutral-950' : 'bg-neutral-800 text-neutral-300'}`}>Sólisté</a>
+            <a href="/stav?key=muflon2027&type=band" className={`px-3 py-1 rounded ${searchParams.type === 'band' ? 'bg-yellow-400 text-neutral-950' : 'bg-neutral-800 text-neutral-300'}`}>Kapely</a>
+          </div>
           <div className="space-y-3">
             {latestArtists.map((artist) => {
               const isSolo = artist.artistType === "MALE" || artist.artistType === "FEMALE";
