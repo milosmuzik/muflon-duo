@@ -15,7 +15,7 @@ export default async function ArtistsPage({
   const artists = await prisma.artist.findMany({
     where: {
       isVerified: true,
-      ...(typeFilter ? { artistType: { in: typeFilter } } : {}),
+      ...(typeFilter ? { artistType: { in: typeFilter as ArtistType[] } } : {}),
       ...(searchParams.q
         ? { name: { contains: searchParams.q, mode: 'insensitive' } }
         : {}),
