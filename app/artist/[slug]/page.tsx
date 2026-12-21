@@ -184,6 +184,13 @@ export default async function ArtistPage({ params }: { params: { slug: string } 
                 style={{ padding: '10px 0', borderBottom: '1px solid #27272a', color: '#e4e4e7' }}
               >
                 {t.title}
+                {t.album && (
+                  <span style={{ color: '#a1a1aa', fontSize: 13 }}>
+                    {' '}
+                    — {t.album}
+                    {t.releaseYear ? ` (${t.releaseYear})` : ''}
+                  </span>
+                )}
                 {t.featured.length > 0 && (
                   <span style={{ color: '#a1a1aa', fontSize: 13 }}>
                     {' '}
