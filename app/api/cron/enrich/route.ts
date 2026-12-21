@@ -178,9 +178,10 @@ async function fetchMusicBrainzArtist(mbid: string | null, name: string) {
     }
 
     // U osob bereme life-span.begin jako rok narození (uložíme do formedYear, UI rozliší podle artistType)
-    const beginYear = dData["life-span"]?.begin
-      ? Number(String(dData["life-span"].begin).slice(0, 4))
-      : null;
+    const lifeSpanBegin = dData["life-span"]?.begin ? String(dData["life-span"].begin) : null;
+    const beginYear = lifeSpanBegin ? Number(lifeSpanBegin.slice(0, 4)) : null;
+    const beginMonth = lifeSpanBegin && lifeSpanBegin.length >= 7 ? Number(lifeSpanBegin.slice(5, 7)) : null;
+    const beginDay = lifeSpanBegin && lifeSpanBegin.length >= 10 ? Number(lifeSpanBegin.slice(8, 10)) : null;
 
     return {
       mbid: targetMbid,
@@ -193,6 +194,8 @@ async function fetchMusicBrainzArtist(mbid: string | null, name: string) {
         null,
       formedYear: beginYear, // u sólistů = rok narození, u kapel = rok vzniku
       birthYear: isPerson ? beginYear : null,
+      birthMonth: isPerson ? beginMonth : null,
+      birthDay: isPerson ? beginDay : null,
       artistType: detectedArtistType,
       isPerson,
       members: isPerson ? [] : members.slice(0, 12),
@@ -635,6 +638,7 @@ export async function GET(request: NextRequest) {
   const key = searchParams.get("key");
   const reset = searchParams.get("reset");
   const reprocess = searchParams.get("reprocess");
+  const reprocessTracks = searchParams.get("reprocessTracks");
 
   if (key !== "muflon2027") {
     return NextResponse.json({ error: "Neplatný klíč" }, { status: 401 });
@@ -666,6 +670,18 @@ export async function GET(request: NextRequest) {
       });
     }
 
+    // Reset skladeb bez alba pro znovuzpracování
+    if (reprocessTracks === "1") {
+      const result = await prisma.track.updateMany({
+        where: { album: "" },
+        data: { album: null, releaseYear: null },
+      });
+      return NextResponse.json({
+        status: "tracks_reset",
+        message: `Resetováno ${result.count} skladeb bez alba`,
+      });
+    }
+
     // Pokud zavoláš cron s &reset=1, vyčistí rozbité záznamy a hned skončí
     if (reset === "1") {
       const cleanup = await resetBadRecords();
@@ -683,7 +699,7 @@ export async function GET(request: NextRequest) {
     // 1. DOPLNĚNÍ KAPEL
     const artistsToEnrich = await prisma.artist.findMany({
       where: { isVerified: false },
-      take: 4,
+      take: 5,
       orderBy: { updatedAt: "desc" },
     });
 
@@ -761,13 +777,13 @@ export async function GET(request: NextRequest) {
         if (!existing) {
           await prisma.calendarEvent.create({
             data: {
-              month: 1,
-              day: 1,
+              month: mbData?.birthMonth && mbData.birthMonth >= 1 && mbData.birthMonth <= 12 ? mbData.birthMonth : 1,
+              day: mbData?.birthDay && mbData.birthDay >= 1 && mbData.birthDay <= 31 ? mbData.birthDay : 1,
               year: finalFormedYear,
               type: "MEMBER_BIRTH",
               artistId: artist.id,
               descriptionCs: `narození ${finalArtistType === "FEMALE" ? "zpěvačky" : "zpěváka"} ${artist.name}`,
-              descriptionEn: `birth of ${finalArtistType === "FEMALE" ? "vocalist" : "vocalist"} ${artist.name}`,
+              descriptionEn: `birth of ${artist.name}`,
               sources: [],
             },
           });
@@ -825,6 +841,32 @@ export async function GET(request: NextRequest) {
           sources: Array.from(newSources),
         },
       });
+
+      // Kalendář: událost vydání alba
+      if (mbTrack?.releaseYear && mbTrack.releaseYear > 1950) {
+        const existingAlbum = await prisma.calendarEvent.findFirst({
+          where: {
+            artistId: track.mainArtistId,
+            type: "ALBUM_RELEASE",
+            year: mbTrack.releaseYear,
+            descriptionEn: { contains: track.title },
+          },
+        });
+        if (!existingAlbum) {
+          await prisma.calendarEvent.create({
+            data: {
+              month: 1,
+              day: 1,
+              year: mbTrack.releaseYear,
+              type: "ALBUM_RELEASE",
+              artistId: track.mainArtistId,
+              descriptionCs: `vydání skladby ${track.title}${mbTrack.album ? ` z alba ${mbTrack.album}` : ""}`,
+              descriptionEn: `release of ${track.title}${mbTrack.album ? ` from ${mbTrack.album}` : ""}`,
+              sources: [],
+            },
+          });
+        }
+      }
 
       log.push(
         `Skladba: ${track.mainArtist.name} – ${track.title} -> ${
