@@ -21,6 +21,7 @@ export default async function StavPage({
     tracksWithTrivia,
     latestArtists,
     latestTracks,
+    recentEvents,
   ] = await Promise.all([
     prisma.artist.count(),
     prisma.artist.count({ where: { isVerified: true } }),
@@ -52,6 +53,11 @@ export default async function StavPage({
       include: { mainArtist: true },
       orderBy: { updatedAt: "desc" },
       take: 5,
+    }),
+    prisma.calendarEvent.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 8,
+      include: { artist: true },
     }),
   ]);
 
@@ -227,6 +233,25 @@ export default async function StavPage({
                   </span>
                 </div>
                 {track.triviaCs && <p className="text-xs text-neutral-300 pt-1">{track.triviaCs}</p>}
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="space-y-4">
+          <h2 className="text-xl font-bold text-yellow-400">Kalendář událostí (poslední)</h2>
+          <div className="bg-neutral-900 border border-neutral-800 rounded-xl divide-y divide-neutral-800">
+            {recentEvents.length === 0 && (
+              <div className="p-4 text-neutral-400 text-sm">Zatím žádné události.</div>
+            )}
+            {recentEvents.map((ev) => (
+              <div key={ev.id} className="p-4 flex flex-wrap justify-between gap-2 text-sm">
+                <span className="text-white">
+                  {ev.artist?.name || "—"} — {ev.descriptionCs}
+                </span>
+                <span className="text-yellow-400">
+                  {ev.year} ({ev.type})
+                </span>
               </div>
             ))}
           </div>
