@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
+import { ArtistType } from '@prisma/client';
 
 export const dynamic = 'force-dynamic';
 
@@ -8,7 +9,7 @@ export default async function ArtistsPage({
 }: {
   searchParams: { type?: string; q?: string };
 }) {
-  const typeFilter =
+  const typeFilter: ArtistType[] | undefined =
     searchParams.type === 'solo' ? ['MALE', 'FEMALE'] : searchParams.type === 'band' ? ['BAND'] : undefined;
 
   const artists = await prisma.artist.findMany({
