@@ -99,6 +99,12 @@ export default async function HomePage() {
                     {item.track.rawArtist}
                   </Link>{' '}
                   – {item.track.title}
+                  {item.track.album && (
+                    <span style={{ color: '#71717a', fontSize: 13 }}>
+                      {' '}
+                      ({item.track.album}{item.track.releaseYear ? `, ${item.track.releaseYear}` : ''})
+                    </span>
+                  )}
                 </div>
                 <span style={{ color: '#71717a', whiteSpace: 'nowrap', fontSize: 14 }}>
                   {formatTime(item.playedAt)}
