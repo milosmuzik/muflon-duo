@@ -80,8 +80,11 @@ async function fetchMusicBrainzArtist(mbid: string | null, name: string) {
       const exactMatch = candidates.find(
         (c: any) => Number(c.score || 0) >= 85 && isSameArtistName(c.name, name)
       );
+      const fallbackMatch = !exactMatch
+        ? candidates.find((c: any) => Number(c.score || 0) >= 70 && isSameArtistName(c.name, name))
+        : null;
 
-      targetMbid = exactMatch?.id || null;
+      targetMbid = exactMatch?.id || fallbackMatch?.id || null;
       await sleep(1100);
     }
 
@@ -311,11 +314,14 @@ async function fetchSongfactsTrack(artistName: string, trackTitle: string) {
       const textMatches = html.match(/<div class="inner">([\s\S]*?)<\/div>/gi);
       if (!textMatches || textMatches.length === 0) continue;
 
-      const cleanFacts = textMatches
-        .slice(0, 3)
+      const cleaned = textMatches
         .map((block) => block.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim())
-        .filter((t) => t.length > 40)
-        .join("\n");
+        .filter((t) => t.length > 40);
+
+      // Preferuj bloky s konkrétními fakty (roky, jména)
+      const withFacts = cleaned.filter((t) => /\d{4}|born|formed|album|member/i.test(t));
+      const selected = (withFacts.length > 0 ? withFacts : cleaned).slice(0, 3);
+      const cleanFacts = selected.join("\n");
 
       if (cleanFacts) {
         return {
@@ -739,19 +745,22 @@ export async function GET(request: NextRequest) {
 
       const finalOrigin = artist.origin || mbData?.origin || null;
       // formedYear: u kapel rok vzniku, u sólistů rok narození (UI rozliší popisek)
-      const finalFormedYear = mbData?.formedYear || artist.formedYear || null;
       const finalArtistType = mbData?.artistType || artist.artistType || "BAND";
+      const finalFormedYear = mbData?.formedYear || artist.formedYear || null;
+      const validYear =
+        finalFormedYear && finalFormedYear >= 1900 && finalFormedYear <= new Date().getFullYear()
+          ? finalFormedYear
+          : null;
+
       const finalMembers =
-        mbData?.members && mbData.members.length > 0
-          ? mbData.members
-          : discogsData.members.length > 0 && !mbData?.isPerson
-          ? discogsData.members
-          : artist.members;
+        finalArtistType === "BAND"
+          ? Array.from(new Set([...(mbData?.members || []), ...(discogsData.members || [])])).slice(0, 12)
+          : []; // u sólistů vždy prázdná sestava
 
       const aiRes = await formatArtistWithOpenAI({
         artistName: artist.name,
         origin: finalOrigin,
-        formedYear: finalFormedYear,
+        formedYear: validYear,
         birthYear: mbData?.birthYear || null,
         artistType: finalArtistType as "BAND" | "MALE" | "FEMALE",
         members: finalMembers,
@@ -759,20 +768,27 @@ export async function GET(request: NextRequest) {
         verifiedText,
       });
 
+      const badPhrases = ["chybí", "není uvedeno", "nejsou známa", "nejsou uvedeny", "není znám"];
+      const bioText = (aiRes.data?.bioCs || "") + " " + (aiRes.data?.perexCs || "");
+      const isGoodAi =
+        aiRes.data &&
+        bioText.length > 40 &&
+        !badPhrases.some((p) => bioText.toLowerCase().includes(p));
+
       await prisma.artist.update({
         where: { id: artist.id },
         data: {
           mbid: artist.mbid || mbData?.mbid || null,
           artistType: finalArtistType,
           origin: finalOrigin,
-          formedYear: finalFormedYear,
+          formedYear: validYear,
           members: finalMembers,
-          perexCs: aiRes.data?.perexCs || artist.perexCs,
-          perexEn: aiRes.data?.perexEn || artist.perexEn,
-          bioCs: aiRes.data?.bioCs || artist.bioCs,
-          bioEn: aiRes.data?.bioEn || artist.bioEn,
-          triviaCs: aiRes.data?.triviaCs || artist.triviaCs,
-          triviaEn: aiRes.data?.triviaEn || artist.triviaEn,
+          perexCs: isGoodAi ? aiRes.data?.perexCs : artist.perexCs,
+          perexEn: isGoodAi ? aiRes.data?.perexEn : artist.perexEn,
+          bioCs: isGoodAi ? aiRes.data?.bioCs : artist.bioCs,
+          bioEn: isGoodAi ? aiRes.data?.bioEn : artist.bioEn,
+          triviaCs: isGoodAi ? aiRes.data?.triviaCs : artist.triviaCs,
+          triviaEn: isGoodAi ? aiRes.data?.triviaEn : artist.triviaEn,
           sources: Array.from(newSources),
           isVerified: true,
         },
