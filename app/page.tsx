@@ -94,7 +94,7 @@ export default async function HomePage() {
                   gap: 16,
                 }}
               >
-                <div>
+                <div style={{ flex: 1, minWidth: 0 }}>
                   <Link
                     href={`/artist/${item.track.mainArtist.slug}`}
                     style={{
@@ -104,13 +104,16 @@ export default async function HomePage() {
                     }}
                   >
                     {item.track.rawArtist}
-                  </Link>{' '}
-                  – {item.track.title}
+                  </Link>
+                  <span style={{ color: '#a1a1aa', fontSize: 13 }}>
+                    {' '}
+                    ({item.track.mainArtist.artistType === 'BAND' ? (isGlobal ? 'band' : 'kapela') : (isGlobal ? 'solo' : 'sólo')})
+                  </span>
+                  {' '}– {item.track.title}
                   {item.track.album && (
-                    <span style={{ color: '#71717a', fontSize: 13 }}>
-                      {' '}
-                      ({item.track.album}{item.track.releaseYear ? `, ${item.track.releaseYear}` : ''})
-                    </span>
+                    <div style={{ color: '#71717a', fontSize: 12, marginTop: 2 }}>
+                      {item.track.album}{item.track.releaseYear ? ` (${item.track.releaseYear})` : ''}
+                    </div>
                   )}
                 </div>
                 <span style={{ color: '#71717a', whiteSpace: 'nowrap', fontSize: 14 }}>
