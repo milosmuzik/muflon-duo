@@ -88,6 +88,20 @@ export default async function HomePage() {
         initialTimeUtc={initialTimeUtc}
       />
 
+      <div style={{ marginTop: 16, marginBottom: 8 }}>
+        <Link
+          href="/artists"
+          style={{
+            color: '#facc15',
+            textDecoration: 'none',
+            fontWeight: 600,
+            fontSize: 14,
+          }}
+        >
+          {isGlobal ? 'Browse artists →' : 'Seznam kapel a sólistů →'}
+        </Link>
+      </div>
+
       {todayEvents.length > 0 && (
         <section style={{ marginTop: 24, marginBottom: 24, backgroundColor: '#16161a', padding: 16, borderRadius: 8, borderLeft: '4px solid #facc15' }}>
           <h2 style={{ margin: '0 0 8px', fontSize: 14, color: '#facc15', letterSpacing: 1 }}>
