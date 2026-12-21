@@ -252,34 +252,48 @@ async function fetchSongfactsTrack(artistName: string, trackTitle: string) {
       s
         .toLowerCase()
         .replace(/['’]/g, "")
+        .replace(/&/g, "and")
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/^-|-$/g, "");
 
-    const url = `https://www.songfacts.com/facts/${slugify(artistName)}/${slugify(trackTitle)}`;
-    const res = await fetch(url, {
-      headers: {
-        "User-Agent": "Mozilla/5.0 (compatible; RadioMuflon/2.0)",
-      },
-    });
+    const artistSlug = slugify(artistName);
+    const titleSlug = slugify(trackTitle);
 
-    if (!res.ok) return null;
-    const html = await res.text();
+    // Zkusíme několik variant URL (Songfacts má někdy zjednodušené slugy)
+    const candidates = [
+      `https://www.songfacts.com/facts/${artistSlug}/${titleSlug}`,
+      `https://www.songfacts.com/facts/${artistSlug.replace(/^the-/, "")}/${titleSlug}`,
+      `https://www.songfacts.com/facts/${artistSlug}/${titleSlug.replace(/-the-/g, "-")}`,
+    ];
 
-    const textMatches = html.match(/<div class="inner">([\s\S]*?)<\/div>/gi);
-    if (!textMatches || textMatches.length === 0) return null;
+    for (const url of candidates) {
+      const res = await fetch(url, {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (compatible; RadioMuflon/2.0)",
+        },
+      });
 
-    const cleanFacts = textMatches
-      .slice(0, 3)
-      .map((block) => block.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim())
-      .filter((t) => t.length > 40)
-      .join("\n");
+      if (!res.ok) continue;
+      const html = await res.text();
 
-    if (!cleanFacts) return null;
+      const textMatches = html.match(/<div class="inner">([\s\S]*?)<\/div>/gi);
+      if (!textMatches || textMatches.length === 0) continue;
 
-    return {
-      rawFacts: cleanFacts.slice(0, 2500),
-      sourceUrl: url,
-    };
+      const cleanFacts = textMatches
+        .slice(0, 3)
+        .map((block) => block.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim())
+        .filter((t) => t.length > 40)
+        .join("\n");
+
+      if (cleanFacts) {
+        return {
+          rawFacts: cleanFacts.slice(0, 2500),
+          sourceUrl: url,
+        };
+      }
+    }
+
+    return null;
   } catch {
     return null;
   }
