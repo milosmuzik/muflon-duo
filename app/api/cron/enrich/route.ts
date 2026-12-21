@@ -745,6 +745,35 @@ export async function GET(request: NextRequest) {
         },
       });
 
+      // Základ kalendáře: u sólistů s rokem narození vytvořit událost
+      if (
+        (finalArtistType === "MALE" || finalArtistType === "FEMALE") &&
+        finalFormedYear &&
+        finalFormedYear > 1900
+      ) {
+        const existing = await prisma.calendarEvent.findFirst({
+          where: {
+            artistId: artist.id,
+            type: "MEMBER_BIRTH",
+            year: finalFormedYear,
+          },
+        });
+        if (!existing) {
+          await prisma.calendarEvent.create({
+            data: {
+              month: 1,
+              day: 1,
+              year: finalFormedYear,
+              type: "MEMBER_BIRTH",
+              artistId: artist.id,
+              descriptionCs: `narození ${finalArtistType === "FEMALE" ? "zpěvačky" : "zpěváka"} ${artist.name}`,
+              descriptionEn: `birth of ${finalArtistType === "FEMALE" ? "vocalist" : "vocalist"} ${artist.name}`,
+              sources: [],
+            },
+          });
+        }
+      }
+
       log.push(
         `Kapela: ${artist.name} | typ: ${finalArtistType} | MB: ${mbData ? "OK" : "nenalezen"} | sestava: ${finalMembers.length} | ${textSourceLabel} | ${aiRes.status}`
       );
