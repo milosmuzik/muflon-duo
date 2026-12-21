@@ -110,6 +110,11 @@ export default async function HomePage() {
                     ({item.track.mainArtist.artistType === 'BAND' ? (isGlobal ? 'band' : 'kapela') : (isGlobal ? 'solo' : 'sólo')})
                   </span>
                   {' '}– {item.track.title}
+                  {item.track.featured.length > 0 && (
+                    <span style={{ color: '#a1a1aa', fontSize: 13 }}>
+                      {' '}(ft. {item.track.featured.join(', ')})
+                    </span>
+                  )}
                   {item.track.album && (
                     <div style={{ color: '#71717a', fontSize: 12, marginTop: 2 }}>
                       {item.track.album}{item.track.releaseYear ? ` (${item.track.releaseYear})` : ''}
