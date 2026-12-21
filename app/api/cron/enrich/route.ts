@@ -337,8 +337,11 @@ async function fetchMusicBrainzTrack(params: {
             year,
             recId: rec.id,
           });
-        } else if (!fallbackRelease && year && isNotCompilationTitle && r.status === "Official") {
-          fallbackRelease = { title: r.title, year, recId: rec.id };
+        } else if (year && isNotCompilationTitle && r.status === "Official") {
+          // Prefer earlier fallback if none yet, or if this is earlier
+          if (!fallbackRelease || year < (fallbackRelease.year || 9999)) {
+            fallbackRelease = { title: r.title, year, recId: rec.id };
+          }
         }
       }
     }
