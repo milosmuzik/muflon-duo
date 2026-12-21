@@ -639,6 +639,7 @@ export async function GET(request: NextRequest) {
   const reset = searchParams.get("reset");
   const reprocess = searchParams.get("reprocess");
   const reprocessTracks = searchParams.get("reprocessTracks");
+  const reprocessOrigin = searchParams.get("reprocessOrigin");
 
   if (key !== "muflon2027") {
     return NextResponse.json({ error: "Neplatný klíč" }, { status: 401 });
@@ -682,6 +683,21 @@ export async function GET(request: NextRequest) {
       });
     }
 
+    // Agresivní doplnění původu
+    if (reprocessOrigin === "1") {
+      const result = await prisma.artist.updateMany({
+        where: {
+          isVerified: true,
+          OR: [{ origin: null }, { origin: "" }],
+        },
+        data: { isVerified: false },
+      });
+      return NextResponse.json({
+        status: "origin_reprocess",
+        message: `Označeno k doplnění původu: ${result.count} kapel`,
+      });
+    }
+
     // Pokud zavoláš cron s &reset=1, vyčistí rozbité záznamy a hned skončí
     if (reset === "1") {
       const cleanup = await resetBadRecords();
@@ -693,6 +709,7 @@ export async function GET(request: NextRequest) {
     }
 
     const log: string[] = [];
+    const errors: string[] = [];
     const startedAt = Date.now();
     const TIME_BUDGET_MS = 200_000;
 
@@ -793,6 +810,9 @@ export async function GET(request: NextRequest) {
       log.push(
         `Kapela: ${artist.name} | typ: ${finalArtistType} | MB: ${mbData ? "OK" : "nenalezen"} | sestava: ${finalMembers.length} | ${textSourceLabel} | ${aiRes.status}`
       );
+      if (!mbData || aiRes.status.includes("HTTP") || aiRes.status.includes("err")) {
+        errors.push(`${artist.name}: ${!mbData ? "MB chybí" : ""} ${aiRes.status}`);
+      }
       await sleep(1100);
     }
 
@@ -883,6 +903,7 @@ export async function GET(request: NextRequest) {
       status: "ok",
       model: OPENAI_MODEL,
       processed: log,
+      errors: errors.slice(0, 10),
       remaining: {
         artists: remainingArtists,
         tracks: remainingTracks,
