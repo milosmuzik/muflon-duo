@@ -45,10 +45,9 @@ export default async function StavPage({
       },
     }),
     prisma.artist.findMany({
-      where: {
-        isVerified: true,
-        ...(typeFilter ? { artistType: { in: typeFilter } } : {}),
-      },
+      where: typeFilter
+        ? { isVerified: true, artistType: { in: typeFilter } }
+        : { isVerified: true },
       orderBy: { updatedAt: "desc" },
       take: 5,
     }),
