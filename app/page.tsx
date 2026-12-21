@@ -23,6 +23,17 @@ export default async function HomePage() {
     },
   });
 
+  const today = new Date();
+  const todayEvents = await prisma.calendarEvent.findMany({
+    where: {
+      month: today.getMonth() + 1,
+      day: today.getDate(),
+    },
+    take: 4,
+    include: { artist: true },
+    orderBy: { year: 'desc' },
+  });
+
   const current = recentPlays[0];
   const history = recentPlays.slice(1);
 
@@ -76,6 +87,26 @@ export default async function HomePage() {
         initialNowPlaying={initialNowPlaying}
         initialTimeUtc={initialTimeUtc}
       />
+
+      {todayEvents.length > 0 && (
+        <section style={{ marginTop: 24, marginBottom: 24, backgroundColor: '#16161a', padding: 16, borderRadius: 8, borderLeft: '4px solid #facc15' }}>
+          <h2 style={{ margin: '0 0 8px', fontSize: 14, color: '#facc15', letterSpacing: 1 }}>
+            {isGlobal ? 'ON THIS DAY' : 'DNES V HISTORII'}
+          </h2>
+          <ul style={{ margin: 0, paddingLeft: 18, color: '#e4e4e7', fontSize: 14 }}>
+            {todayEvents.map((ev) => (
+              <li key={ev.id} style={{ marginBottom: 4 }}>
+                {ev.year} — {isGlobal ? ev.descriptionEn : ev.descriptionCs}
+                {ev.artist && (
+                  <Link href={`/artist/${ev.artist.slug}`} style={{ color: '#facc15', marginLeft: 6 }}>
+                    {ev.artist.name}
+                  </Link>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {history.length > 0 && (
         <section>
