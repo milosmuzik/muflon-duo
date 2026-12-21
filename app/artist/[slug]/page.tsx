@@ -210,13 +210,23 @@ export default async function ArtistPage({ params }: { params: { slug: string } 
             {isGlobal ? 'Verified Sources (muflon-duo-whitelist):' : 'Ověřené zdroje (muflon-duo-whitelist):'}
           </strong>
           <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-            {artist.sources.map((src) => (
-              <li key={src} style={{ marginBottom: 4 }}>
-                <a href={src} target="_blank" rel="noopener noreferrer" style={{ color: '#a1a1aa' }}>
-                  {src}
-                </a>
-              </li>
-            ))}
+            {artist.sources.map((src) => {
+              let label = src.replace(/^https?:\/\/(www\.)?/, '').split('/')[0];
+              if (src.includes('musicbrainz.org')) label = 'MusicBrainz';
+              else if (src.includes('discogs.com')) label = 'Discogs';
+              else if (src.includes('songfacts.com')) label = 'Songfacts';
+              else if (src.includes('facebook.com')) label = 'Facebook';
+              else if (src.includes('instagram.com')) label = 'Instagram';
+              else if (src.includes('twitter.com') || src.includes('x.com')) label = 'X / Twitter';
+              else if (src.includes('youtube.com')) label = 'YouTube';
+              return (
+                <li key={src} style={{ marginBottom: 4 }}>
+                  <a href={src} target="_blank" rel="noopener noreferrer" style={{ color: '#a1a1aa' }}>
+                    {label}
+                  </a>
+                </li>
+              );
+            })}
           </ul>
         </footer>
       )}
