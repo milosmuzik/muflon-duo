@@ -34,7 +34,14 @@ export default async function HomePage() {
     }).format(date) + (isGlobal ? ' UTC' : '');
 
   const initialNowPlaying = current
-    ? `${current.track.rawArtist} - ${current.track.title}`
+    ? (() => {
+        const typeShort = current.track.mainArtist.artistType === 'FEMALE'
+          ? (isGlobal ? 'solo' : 'sólo')
+          : current.track.mainArtist.artistType === 'MALE'
+          ? (isGlobal ? 'solo' : 'sólo')
+          : (isGlobal ? 'band' : 'kapela');
+        return `${current.track.rawArtist} (${typeShort}) - ${current.track.title}`;
+      })()
     : null;
   const initialTimeUtc = current ? formatTime(current.playedAt) : null;
 
