@@ -37,6 +37,30 @@ const OFFICIAL_SOCIAL_DOMAINS = [
   "soundcloud.com",
 ];
 
+const COUNTRY_NAMES: Record<string, string> = {
+  US: "United States",
+  GB: "United Kingdom",
+  CA: "Canada",
+  DE: "Germany",
+  SE: "Sweden",
+  FI: "Finland",
+  NO: "Norway",
+  NL: "Netherlands",
+  FR: "France",
+  AU: "Australia",
+  JP: "Japan",
+  CZ: "Czech Republic",
+  PL: "Poland",
+  IT: "Italy",
+  ES: "Spain",
+  BR: "Brazil",
+};
+
+function countryFromCode(code: string | undefined | null): string | null {
+  if (!code) return null;
+  return COUNTRY_NAMES[code.toUpperCase()] || code;
+}
+
 // 1. MusicBrainz Artist
 async function fetchMusicBrainzArtist(mbid: string | null, name: string) {
   try {
@@ -161,7 +185,12 @@ async function fetchMusicBrainzArtist(mbid: string | null, name: string) {
     return {
       mbid: targetMbid,
       linkedDiscogsId,
-      origin: dData.area?.name || dData["begin-area"]?.name || dData.country || null,
+      origin:
+        dData.area?.name ||
+        dData["begin-area"]?.name ||
+        countryFromCode(dData.country) ||
+        countryFromCode(dData["begin-area"]?.["iso-3166-1-codes"]?.[0]) ||
+        null,
       formedYear: beginYear, // u sólistů = rok narození, u kapel = rok vzniku
       birthYear: isPerson ? beginYear : null,
       artistType: detectedArtistType,
