@@ -157,10 +157,11 @@ export default async function ArtistPage({ params }: { params: { slug: string } 
                 key={member}
                 style={{
                   backgroundColor: '#16161a',
-                  border: '1px solid #27272a',
-                  padding: '6px 12px',
-                  borderRadius: 6,
-                  fontSize: 14,
+                  border: '1px solid #3f3f46',
+                  padding: '6px 14px',
+                  borderRadius: 20,
+                  fontSize: 13,
+                  color: '#e4e4e7',
                 }}
               >
                 {member}
@@ -187,8 +188,8 @@ export default async function ArtistPage({ params }: { params: { slug: string } 
                 {t.album && (
                   <span style={{ color: '#a1a1aa', fontSize: 13 }}>
                     {' '}
-                    — {t.album}
-                    {t.releaseYear ? ` (${t.releaseYear})` : ''}
+                    <span style={{ color: '#71717a' }}>—</span> {t.album}
+                    {t.releaseYear ? <span style={{ color: '#71717a' }}> ({t.releaseYear})</span> : ''}
                   </span>
                 )}
                 {t.featured.length > 0 && (
