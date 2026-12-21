@@ -390,8 +390,10 @@ async function fetchMusicBrainzTrack(params: {
             recId: rec.id,
           });
         } else if (year && isNotCompilationTitle && r.status === "Official") {
-          // Prefer earlier fallback if none yet, or if this is earlier
-          if (!fallbackRelease || year < (fallbackRelease.year || 9999)) {
+          const isSingleOrEp =
+            r["release-group"]?.["primary-type"] === "Single" ||
+            r["release-group"]?.["primary-type"] === "EP";
+          if (!fallbackRelease || (isSingleOrEp && year <= (fallbackRelease.year || 9999))) {
             fallbackRelease = { title: r.title, year, recId: rec.id };
           }
         }
@@ -646,6 +648,7 @@ export async function GET(request: NextRequest) {
   const reprocess = searchParams.get("reprocess");
   const reprocessTracks = searchParams.get("reprocessTracks");
   const reprocessOrigin = searchParams.get("reprocessOrigin");
+  const reprocessBadBio = searchParams.get("reprocessBadBio");
 
   if (key !== "muflon2027") {
     return NextResponse.json({ error: "Neplatný klíč" }, { status: 401 });
@@ -704,6 +707,25 @@ export async function GET(request: NextRequest) {
       });
     }
 
+    // Reset bio se zakázanými frázemi
+    if (reprocessBadBio === "1") {
+      const result = await prisma.artist.updateMany({
+        where: {
+          OR: [
+            { bioCs: { contains: "chybí", mode: "insensitive" } },
+            { bioCs: { contains: "není uvedeno", mode: "insensitive" } },
+            { bioCs: { contains: "nejsou známa", mode: "insensitive" } },
+            { perexCs: { contains: "chybí", mode: "insensitive" } },
+          ],
+        },
+        data: { isVerified: false, bioCs: null, bioEn: null, perexCs: null, perexEn: null },
+      });
+      return NextResponse.json({
+        status: "bad_bio_reset",
+        message: `Označeno k přepracování: ${result.count} záznamů se špatným bio`,
+      });
+    }
+
     // Pokud zavoláš cron s &reset=1, vyčistí rozbité záznamy a hned skončí
     if (reset === "1") {
       const cleanup = await resetBadRecords();
@@ -743,7 +765,11 @@ export async function GET(request: NextRequest) {
       const verifiedText = discogsData.profile;
       const textSourceLabel = discogsData.status;
 
-      const finalOrigin = artist.origin || mbData?.origin || null;
+      const finalOrigin =
+        artist.origin ||
+        mbData?.origin ||
+        (discogsData.profile && discogsData.profile.match(/\b(United States|United Kingdom|Canada|Germany|Sweden|Finland|Norway|Netherlands|France|Australia|Japan|Czech|Poland|Italy|Spain|Brazil)\b/i)?.[0]) ||
+        null;
       // formedYear: u kapel rok vzniku, u sólistů rok narození (UI rozliší popisek)
       const finalArtistType = mbData?.artistType || artist.artistType || "BAND";
       const finalFormedYear = mbData?.formedYear || artist.formedYear || null;
@@ -754,7 +780,13 @@ export async function GET(request: NextRequest) {
 
       const finalMembers =
         finalArtistType === "BAND"
-          ? Array.from(new Set([...(mbData?.members || []), ...(discogsData.members || [])])).slice(0, 12)
+          ? Array.from(
+              new Set(
+                [...(mbData?.members || []), ...(discogsData.members || [])].map((m) =>
+                  String(m).replace(/\s*\(\d+\)$/, "").trim()
+                )
+              )
+            ).slice(0, 12)
           : []; // u sólistů vždy prázdná sestava
 
       const aiRes = await formatArtistWithOpenAI({
@@ -770,10 +802,16 @@ export async function GET(request: NextRequest) {
 
       const badPhrases = ["chybí", "není uvedeno", "nejsou známa", "nejsou uvedeny", "není znám"];
       const bioText = (aiRes.data?.bioCs || "") + " " + (aiRes.data?.perexCs || "");
+      const knownAlbums = (mbData?.albums || []).map((a: string) => a.toLowerCase());
+      const mentionsUnknownAlbum =
+        knownAlbums.length > 0 &&
+        /\b(album|alba|albums)\b/i.test(bioText) &&
+        !knownAlbums.some((a) => bioText.toLowerCase().includes(a.split(" (")[0]));
       const isGoodAi =
         aiRes.data &&
         bioText.length > 40 &&
-        !badPhrases.some((p) => bioText.toLowerCase().includes(p));
+        !badPhrases.some((p) => bioText.toLowerCase().includes(p)) &&
+        !mentionsUnknownAlbum;
 
       await prisma.artist.update({
         where: { id: artist.id },
