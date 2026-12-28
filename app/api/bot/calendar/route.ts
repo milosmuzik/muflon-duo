@@ -10,6 +10,81 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Headers": "Content-Type, x-bot-token",
 };
 
+// Whitelist of approved domains (from official muflon-duo whitelist)
+const ALLOWED_DOMAINS = [
+  // Databáze & Encyklopedie
+  "metal-archives.com",
+  "allmusic.com",
+  "rateyourmusic.com",
+  "metalstorm.net",
+  "musicbrainz.org",
+  "discogs.com",
+  "songfacts.com",
+  "wikipedia.org",
+  "en.wikipedia.org",
+  // Tisk & Magazíny
+  "decibelmagazine.com",
+  "bravewords.com",
+  "kerrang.com",
+  "loudersound.com",
+  "metalhammer.co.uk",
+  "metal-hammer.de",
+  "rockhard.de",
+  "bleeding4metal.de",
+  "spark-rockmagazine.cz",
+  "rockandpop.cz",
+  "burrn.online",
+  "heavymag.com.au",
+  // Zpravodajství & Portály
+  "blabbermouth.net",
+  "loudwire.com",
+  "metalinjection.net",
+  "angrymetalguy.com",
+  "revolvermag.com",
+  "ultimateclassicrock.com",
+  "thisdayinmusic.com",
+  "metalassault.com",
+  "fakker.cz",
+  "everythingisnoise.net",
+  "themetalvoice.com",
+  "thecurrent.org",
+  // Regionální zdroje
+  "roadiecrew.com",
+  "whiplash.net",
+  "natalie.mu",
+  "barks.jp",
+  "rockinon.com",
+  "swedenrock.com",
+  "swedenrockmagazine.com",
+  "gaffa.dk",
+  "impe.fi",
+  "heavymetal.no",
+  "legacy.de",
+  "rockhard.fr",
+  "metalhammer.it",
+  "mariskalrock.com",
+  "rockmetal.pl",
+  // Oficiální kanály a sociální sítě
+  "facebook.com",
+  "instagram.com",
+  "x.com",
+  "twitter.com",
+  "youtube.com",
+  "tiktok.com",
+  "threads.net",
+  "bandcamp.com",
+  "soundcloud.com",
+];
+
+function isAllowedSource(url: string): boolean {
+  try {
+    const hostname = new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+    return ALLOWED_DOMAINS.some((domain) => hostname === domain || hostname.endsWith("." + domain));
+  } catch {
+    return false;
+  }
+}
+
 export async function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
 }
@@ -76,6 +151,27 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Whitelist validation for sources
+    const sourceList = Array.isArray(sources) ? sources.filter(Boolean) : [];
+    if (sourceList.length === 0) {
+      return NextResponse.json(
+        { ok: false, error: "At least one source is required" },
+        { status: 400, headers: CORS_HEADERS }
+      );
+    }
+
+    const invalidSources = sourceList.filter((url: string) => !isAllowedSource(url));
+    if (invalidSources.length > 0) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "One or more sources are not on the approved whitelist",
+          invalidSources,
+        },
+        { status: 400, headers: CORS_HEADERS }
+      );
+    }
+
     // Optional: link to existing artist
     let artistId: string | undefined;
     if (artistName) {
@@ -86,7 +182,7 @@ export async function POST(request: NextRequest) {
       if (artist) artistId = artist.id;
     }
 
-    // Upsert-like: skip if exact duplicate exists (unique constraint on descriptionEn)
+    // Upsert-like: skip if exact duplicate exists
     const existing = await prisma.calendarEvent.findFirst({
       where: {
         month,
@@ -115,7 +211,7 @@ export async function POST(request: NextRequest) {
         isCzOnly: Boolean(isCzOnly),
         isDeceased: Boolean(isDeceased),
         artistId,
-        sources: Array.isArray(sources) ? sources.filter(Boolean) : [],
+        sources: sourceList,
       },
     });
 
