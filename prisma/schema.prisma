@@ -86,7 +86,8 @@ model CalendarEvent {
   year          Int               // Přesný rok události (povinný pro výpočet výročí)
   type          CalendarEventType @default(ALBUM_RELEASE)
   isCzOnly      Boolean           @default(false) // true = zobrazit jen na radiomuflon.cz
-  isDeceased    Boolean           @default(false) // true = u narozenin formátovat jako "by se dožil" / "výročí narození"
+  isDeceased    Boolean           @default(false) // true = u narozenin formátovat jako "by se dožil" / "would have been"
+  deathYear     Int?              // Rok úmrtí (pouze u MEMBER_BIRTH zemřelých osob, pro text "zemřel v roce X")
   artistId      String?
   artist        Artist?           @relation(fields: [artistId], references: [id], onDelete: SetNull)
   
