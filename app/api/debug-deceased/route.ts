@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
 
@@ -20,52 +19,55 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const testName = searchParams.get("name") || "Ole Beich";
+    // Known MBID for Ole Beich from earlier research
+    const knownMbid = "02a1df23-ef1b-4891-b4ee-81d2b85024aa";
 
-    // Test MusicBrainz for the name
-    let mbResult: any = null;
+    const results: any = { searched: testName };
+
+    // 1. Search
     try {
       const searchUrl = `https://musicbrainz.org/ws/2/artist/?query=artist:"${encodeURIComponent(
         testName
       )}"&fmt=json&limit=3`;
       const sRes = await fetch(searchUrl, { headers: { "User-Agent": USER_AGENT } });
+      results.searchStatus = sRes.status;
       const sData = await sRes.json();
-      const candidates = Array.isArray(sData.artists) ? sData.artists : [];
-      const person = candidates.find((c: any) => c.type === "Person") || candidates[0];
-
-      if (person?.id) {
-        await sleep(1100);
-        // Try both plain and with inc
-        const detailUrl = `https://musicbrainz.org/ws/2/artist/${person.id}?fmt=json`;
-        const dRes = await fetch(detailUrl, { headers: { "User-Agent": USER_AGENT } });
-        const dData = await dRes.json();
-
-        mbResult = {
-          searched: testName,
-          mbid: person.id,
-          matchedName: person.name,
-          type: person.type,
-          score: person.score,
-          lifeSpan: dData["life-span"] || null,
-          ended: dData["life-span"]?.ended || null,
-          begin: dData["life-span"]?.begin || null,
-          end: dData["life-span"]?.end || null,
-          hasLifeSpanKey: "life-span" in dData,
-          topLevelKeys: Object.keys(dData).slice(0, 15),
-        };
-      } else {
-        mbResult = { searched: testName, error: "no candidates", candidates: candidates.slice(0, 2) };
-      }
+      results.searchCount = sData.count || 0;
+      results.searchArtists = (sData.artists || []).slice(0, 2).map((a: any) => ({
+        name: a.name,
+        type: a.type,
+        score: a.score,
+        id: a.id,
+      }));
     } catch (e: any) {
-      mbResult = { searched: testName, error: e.message };
+      results.searchError = e.message;
     }
 
-    return NextResponse.json(
-      {
-        ok: true,
-        musicBrainzTest: mbResult,
-      },
-      { headers: CORS_HEADERS }
-    );
+    await sleep(1100);
+
+    // 2. Direct MBID lookup
+    try {
+      const detailUrl = `https://musicbrainz.org/ws/2/artist/${knownMbid}?fmt=json`;
+      const dRes = await fetch(detailUrl, { headers: { "User-Agent": USER_AGENT } });
+      results.detailStatus = dRes.status;
+      if (dRes.ok) {
+        const dData = await dRes.json();
+        results.detail = {
+          name: dData.name,
+          type: dData.type,
+          lifeSpan: dData["life-span"] || null,
+          begin: dData["life-span"]?.begin || null,
+          end: dData["life-span"]?.end || null,
+          ended: dData["life-span"]?.ended || null,
+        };
+      } else {
+        results.detailError = `HTTP ${dRes.status}`;
+      }
+    } catch (e: any) {
+      results.detailError = e.message;
+    }
+
+    return NextResponse.json({ ok: true, results }, { headers: CORS_HEADERS });
   } catch (error: any) {
     return NextResponse.json(
       { ok: false, error: error?.message || String(error) },
