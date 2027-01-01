@@ -36,6 +36,7 @@ function formatCalendarSentenceCs(
     year: number;
     type: string;
     isDeceased: boolean;
+    deathYear: number | null;
     descriptionCs: string;
   },
   currentYear: number
@@ -49,7 +50,11 @@ function formatCalendarSentenceCs(
 
   if (event.type === "MEMBER_BIRTH" && event.isDeceased) {
     const cleanDesc = desc.replace(/^narozen\u00ed\s+/i, "");
-    return `Dnes by oslavil(a) ${years}. narozeniny \u2013 ${cleanDesc} (${event.year}).`;
+    const ageAtDeath = event.deathYear ? event.deathYear - event.year : null;
+    const deathPart = event.deathYear
+      ? `, bohu\u017eel zem\u0159el v roce ${event.deathYear}${ageAtDeath ? ` (ve v\u011bku ${ageAtDeath} let)` : ""}`
+      : "";
+    return `Dnes by se do\u017eil ${years} let \u2013 ${cleanDesc}${deathPart}.`;
   }
 
   return `Dnes je ${years}. v\u00fdro\u010d\u00ed ${desc} (${event.year}).`;
@@ -60,6 +65,7 @@ function formatCalendarSentenceEn(
     year: number;
     type: string;
     isDeceased: boolean;
+    deathYear: number | null;
     descriptionEn: string;
   },
   currentYear: number
@@ -71,10 +77,17 @@ function formatCalendarSentenceEn(
     return `${desc} (${event.year}).`;
   }
 
+  if (event.type === "MEMBER_BIRTH" && event.isDeceased) {
+    const cleanDesc = desc.replace(/^(the )?birth of\s+/i, "");
+    const ageAtDeath = event.deathYear ? event.deathYear - event.year : null;
+    const deathPart = event.deathYear
+      ? ` He died in ${event.deathYear}${ageAtDeath ? ` at the age of ${ageAtDeath}` : ""}.`
+      : "";
+    return `Today marks what would have been the ${getOrdinalEn(years)} birthday of ${cleanDesc}.${deathPart}`;
+  }
+
   if (event.type === "MEMBER_BIRTH") {
-    return event.isDeceased
-      ? `Today marks what would have been the ${getOrdinalEn(years)} birthday of ${desc} (${event.year}).`
-      : `Today marks the ${getOrdinalEn(years)} birthday of ${desc} (${event.year}).`;
+    return `Today marks the ${getOrdinalEn(years)} birthday of ${desc} (${event.year}).`;
   }
 
   return `Today marks the ${getOrdinalEn(years)} anniversary of ${desc} (${event.year}).`;
