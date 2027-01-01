@@ -17,24 +17,38 @@ export async function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
 }
 
-function extractNameFromDescription(descriptionEn: string): string | null {
-  const m = descriptionEn.match(/(?:the )?birth of\s+(.+?)(?:\s*\(|$)/i);
+function extractNameFromDescription(descriptionEn: string, descriptionCs?: string): string | null {
+  // EN: "birth of Ole Beich" or "the birth of Ole Beich (L.A. Guns)"
+  let m = descriptionEn.match(/(?:the )?birth of\s+(.+?)(?:\s*\(|$)/i);
   if (m) return m[1].trim();
+
+  // Fallback CS: "narození zpěváka Ole Beich" or similar
+  if (descriptionCs) {
+    m = descriptionCs.match(/narození\s+(?:zpěváka|zpěvačky|hudebníka|hudebnice)?\s*(.+?)(?:\s*\(|$)/i);
+    if (m) return m[1].trim();
+  }
+
   return null;
 }
 
 async function lookupDeathYear(name: string): Promise<number | null> {
   try {
+    // Clean name: remove extra spaces, common suffixes
+    const cleanName = name.replace(/\s+/g, " ").trim();
+
     const searchUrl = `https://musicbrainz.org/ws/2/artist/?query=artist:"${encodeURIComponent(
-      name
-    )}"&fmt=json&limit=3`;
+      cleanName
+    )}"&fmt=json&limit=5`;
     const sRes = await fetch(searchUrl, { headers: { "User-Agent": USER_AGENT } });
     if (!sRes.ok) return null;
     const sData = await sRes.json();
     const candidates = Array.isArray(sData.artists) ? sData.artists : [];
-    const person = candidates.find(
-      (c: any) => c.type === "Person" && Number(c.score || 0) >= 70
-    );
+
+    // Prefer Person type, but accept high-score matches even if type is missing
+    const person =
+      candidates.find((c: any) => c.type === "Person" && Number(c.score || 0) >= 60) ||
+      candidates.find((c: any) => Number(c.score || 0) >= 85);
+
     if (!person?.id) return null;
 
     await sleep(1100);
@@ -47,7 +61,7 @@ async function lookupDeathYear(name: string): Promise<number | null> {
     const end = dData["life-span"]?.end;
     if (!end) return null;
     const year = Number(String(end).slice(0, 4));
-    return Number.isInteger(year) && year >= 1950 ? year : null;
+    return Number.isInteger(year) && year >= 1950 && year <= new Date().getFullYear() ? year : null;
   } catch {
     return null;
   }
@@ -55,8 +69,6 @@ async function lookupDeathYear(name: string): Promise<number | null> {
 
 export async function POST(request: NextRequest) {
   try {
-    // TEMP: token check disabled
-
     const body = await request.json().catch(() => ({}));
     const limit = Math.min(Number(body.limit) || 20, 50);
 
@@ -73,9 +85,9 @@ export async function POST(request: NextRequest) {
     const log: string[] = [];
 
     for (const ev of events) {
-      const name = extractNameFromDescription(ev.descriptionEn);
+      const name = extractNameFromDescription(ev.descriptionEn, ev.descriptionCs);
       if (!name) {
-        log.push(`skip (no name): ${ev.descriptionEn.slice(0, 60)}`);
+        log.push(`skip (no name): ${ev.descriptionEn.slice(0, 80)}`);
         continue;
       }
 
