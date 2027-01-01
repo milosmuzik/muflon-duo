@@ -71,21 +71,29 @@ export async function POST(request: Request) {
       );
     }
 
-    // 1. Delete bad Jan 1 album placeholders
-    const deleted = await prisma.calendarEvent.deleteMany({
+    // 1. Delete ALL Jan 1 ALBUM_RELEASE placeholders (MusicBrainz year-only dates)
+    //    and any track-level "skladby" duplicates
+    const deletedJan1 = await prisma.calendarEvent.deleteMany({
       where: {
         month: 1,
         day: 1,
         type: 'ALBUM_RELEASE',
+      },
+    });
+
+    // 2. Extra: remove remaining track-level duplicates (vydání skladby) that slipped through
+    const deletedTracks = await prisma.calendarEvent.deleteMany({
+      where: {
+        type: 'ALBUM_RELEASE',
         OR: [
-          { sources: { isEmpty: true } },
           { descriptionCs: { contains: 'skladby' } },
-          { descriptionCs: { contains: 'Pile of Skulls' } },
+          { descriptionEn: { contains: 'track' } },
+          { descriptionEn: { contains: 'song' } },
         ],
       },
     });
 
-    // 2. Insert verified correct dates (skip if already exist)
+    // 3. Insert verified correct album dates (skip if already exist)
     let inserted = 0;
     for (const ev of CORRECT_EVENTS) {
       const existing = await prisma.calendarEvent.findFirst({
@@ -126,9 +134,10 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         ok: true,
-        deleted: deleted.count,
+        deletedJan1: deletedJan1.count,
+        deletedTrackDuplicates: deletedTracks.count,
         inserted,
-        message: `Deleted ${deleted.count} placeholder events, inserted ${inserted} verified correct album releases.`,
+        message: `Deleted ${deletedJan1.count} Jan 1 placeholders + ${deletedTracks.count} track-level duplicates. Inserted ${inserted} verified correct album releases.`,
       },
       { headers: CORS_HEADERS }
     );
