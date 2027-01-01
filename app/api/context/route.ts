@@ -48,11 +48,11 @@ function formatCalendarSentenceCs(
   }
 
   if (event.type === "MEMBER_BIRTH" && event.isDeceased) {
-    const cleanDesc = desc.replace(/^narození\s+/i, "");
-    return `Dnes by oslavil(a) ${years}. narozeniny – ${cleanDesc} (${event.year}).`;
+    const cleanDesc = desc.replace(/^narozen\u00ed\s+/i, "");
+    return `Dnes by oslavil(a) ${years}. narozeniny \u2013 ${cleanDesc} (${event.year}).`;
   }
 
-  return `Dnes je ${years}. výročí ${desc} (${event.year}).`;
+  return `Dnes je ${years}. v\u00fdro\u010d\u00ed ${desc} (${event.year}).`;
 }
 
 function formatCalendarSentenceEn(
@@ -87,8 +87,7 @@ function getOrdinalEn(n: number): string {
 }
 
 /**
- * Returns null if the trivia is just a restatement of the structured origin
- * (already shown in the header as "Původ: ...").
+ * Returns null if the trivia is just a restatement of the structured origin.
  */
 function filterRedundantTrivia(
   trivia: string | null | undefined,
@@ -101,31 +100,30 @@ function filterRedundantTrivia(
   const o = origin.toLowerCase();
   const name = artistName.toLowerCase();
 
-  // Short trivia that mainly just says where they are from
   const originWords = o.split(/[\s,]+/).filter((w) => w.length > 2);
   const mentionsOrigin = originWords.some((w) => t.includes(w));
   const isShort = trivia.length < 120;
   const looksLikeOriginOnly =
     isShort &&
     mentionsOrigin &&
-    (t.includes("pocház") ||
+    (t.includes("poch\u00e1z") ||
       t.includes("from ") ||
       t.includes("based in") ||
       t.includes("formed in") ||
-      t.includes("založen") ||
+      t.includes("originates") ||
+      t.includes("zalo\u017een") ||
       t.includes("z italsk") ||
       t.includes("z americk") ||
       t.includes("z britsk") ||
-      t.includes("z švédsk") ||
-      t.includes("z německ") ||
+      t.includes("z \u0161v\u00e9dsk") ||
+      t.includes("z n\u011bmeck") ||
       t.includes("z finsk") ||
       t.includes("z norsk") ||
       t.includes("z polsk") ||
-      t.includes("z česk"));
+      t.includes("z \u010desk"));
 
-  // Also catch exact patterns like "X pocházejí z Y."
   const simpleOriginPattern = new RegExp(
-    `^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s+(pocház[eě]j[ií]?|is from|are from|comes? from|based in|formed in)\\s`,
+    `^${name.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")}\\s+(poch\u00e1z[e\u011b]j[i\u00ed]?|is from|are from|comes? from|based in|formed in|originates)\\s`,
     "i"
   );
 
@@ -134,6 +132,48 @@ function filterRedundantTrivia(
   }
 
   return trivia;
+}
+
+/**
+ * Strips a leading sentence from bio/perex if it only restates origin or formed year.
+ * Keeps the rest of the text intact.
+ */
+function stripLeadingOriginSentence(
+  text: string | null | undefined,
+  origin: string | null | undefined,
+  formedYear: number | null | undefined
+): string | null {
+  if (!text) return null;
+  if (!origin && !formedYear) return text;
+
+  // Split into sentences (rough)
+  const sentences = text.split(/(?<=[.!?])\s+/);
+  if (sentences.length === 0) return text;
+
+  const first = sentences[0].toLowerCase();
+  const o = (origin || "").toLowerCase();
+  const originWords = o.split(/[\s,]+/).filter((w) => w.length > 2);
+  const mentionsOrigin = originWords.length > 0 && originWords.some((w) => first.includes(w));
+  const mentionsYear = formedYear && first.includes(String(formedYear));
+
+  const isOriginLead =
+    mentionsOrigin &&
+    (first.includes("poch\u00e1z") ||
+      first.includes("originates") ||
+      first.includes("from ") ||
+      first.includes("based in") ||
+      first.includes("formed") ||
+      first.includes("zalo\u017een") ||
+      first.includes("vznik"));
+
+  // Only strip if the first sentence is primarily about origin/year
+  // and is reasonably short (not a long bio sentence with other info)
+  if (isOriginLead && sentences[0].length < 180) {
+    const rest = sentences.slice(1).join(" ").trim();
+    return rest || null;
+  }
+
+  return text;
 }
 
 export async function GET(request: NextRequest) {
@@ -193,6 +233,11 @@ export async function GET(request: NextRequest) {
         const rawTrivia = isCz ? artist.triviaCs : artist.triviaEn;
         const filteredTrivia = filterRedundantTrivia(rawTrivia, artist.origin, artist.name);
 
+        const rawBio = isCz ? artist.bioCs : artist.bioEn;
+        const rawPerex = isCz ? artist.perexCs : artist.perexEn;
+        const cleanedBio = stripLeadingOriginSentence(rawBio, artist.origin, artist.formedYear);
+        const cleanedPerex = stripLeadingOriginSentence(rawPerex, artist.origin, artist.formedYear);
+
         story = {
           trackId: track.id,
           artist: artist.name,
@@ -206,8 +251,8 @@ export async function GET(request: NextRequest) {
             origin: artist.origin,
             formedYear: artist.formedYear,
             members: artist.members,
-            perex: isCz ? artist.perexCs : artist.perexEn,
-            bio: isCz ? artist.bioCs : artist.bioEn,
+            perex: cleanedPerex,
+            bio: cleanedBio,
             trivia: filteredTrivia,
           },
           sources: combinedSources,
