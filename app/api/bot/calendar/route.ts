@@ -37,6 +37,7 @@ export async function POST(request: NextRequest) {
       descriptionEn,
       isCzOnly = false,
       isDeceased = false,
+      deathYear = null,
       artistName,
       sources = [],
     } = body;
@@ -75,6 +76,19 @@ export async function POST(request: NextRequest) {
         { ok: false, error: "Invalid date values" },
         { status: 400, headers: CORS_HEADERS }
       );
+    }
+
+    // Optional deathYear validation (only meaningful for deceased MEMBER_BIRTH)
+    let parsedDeathYear: number | null = null;
+    if (deathYear != null) {
+      const dy = Number(deathYear);
+      if (!Number.isInteger(dy) || dy < 1950 || dy > new Date().getFullYear()) {
+        return NextResponse.json(
+          { ok: false, error: "Invalid deathYear" },
+          { status: 400, headers: CORS_HEADERS }
+        );
+      }
+      parsedDeathYear = dy;
     }
 
     // Whitelist validation for sources
@@ -138,6 +152,7 @@ export async function POST(request: NextRequest) {
         descriptionEn: descriptionEn.trim(),
         isCzOnly: Boolean(isCzOnly),
         isDeceased: Boolean(isDeceased),
+        deathYear: parsedDeathYear,
         artistId,
         sources: validSources,
       },
