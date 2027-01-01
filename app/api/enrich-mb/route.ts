@@ -12,7 +12,7 @@ const MB_HEADERS = {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-function parseFullDate(dateStr?: string | null): { year: number; month: number; day: number } | null {
+function parseFullDate(dateStr?: string | null, rejectJan1Placeholder = false): { year: number; month: number; day: number } | null {
   if (!dateStr) return null;
   const match = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!match) return null;
@@ -22,6 +22,10 @@ function parseFullDate(dateStr?: string | null): { year: number; month: number; 
   const day = parseInt(match[3], 10);
 
   if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+
+  // MusicBrainz often stores year-only releases as YYYY-01-01. Skip those for albums.
+  if (rejectJan1Placeholder && month === 1 && day === 1) return null;
+
   return { year, month, day };
 }
 
@@ -110,7 +114,7 @@ async function fetchArtistDetailsAndEvents(
       if (rg['primary-type'] !== 'Album') continue;
       if (Array.isArray(rg['secondary-types']) && rg['secondary-types'].length > 0) continue;
 
-      const parsed = parseFullDate(rg['first-release-date']);
+      const parsed = parseFullDate(rg['first-release-date'], true);
       if (!parsed || !rg.title) continue;
 
       const rgUrl = rg.id ? `https://musicbrainz.org/release-group/${rg.id}` : artistMbUrl;
