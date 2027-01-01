@@ -16,46 +16,12 @@ export async function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
 }
 
-function extractNameFromDescription(descriptionEn: string, descriptionCs?: string): string | null {
-  let m = descriptionEn.match(/(?:the )?birth of\s+(.+?)(?:\s*\(|$)/i);
-  if (m) return m[1].trim();
-
-  if (descriptionCs) {
-    m = descriptionCs.match(/narození\s+(?:zpěváka|zpěvačky|hudebníka|hudebnice)?\s*(.+?)(?:\s*\(|$)/i);
-    if (m) return m[1].trim();
-  }
-  return null;
-}
-
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const testName = searchParams.get("name") || "Ole Beich";
-    const limit = Math.min(Number(searchParams.get("limit")) || 5, 10);
 
-    // 1. Sample of existing MEMBER_BIRTH events
-    const events = await prisma.calendarEvent.findMany({
-      where: { type: "MEMBER_BIRTH" },
-      take: limit,
-      orderBy: { createdAt: "asc" },
-      select: {
-        id: true,
-        descriptionEn: true,
-        descriptionCs: true,
-        isDeceased: true,
-        deathYear: true,
-      },
-    });
-
-    const samples = events.map((ev) => ({
-      descriptionEn: ev.descriptionEn,
-      descriptionCs: ev.descriptionCs,
-      extracted: extractNameFromDescription(ev.descriptionEn, ev.descriptionCs),
-      isDeceased: ev.isDeceased,
-      deathYear: ev.deathYear,
-    }));
-
-    // 2. Test MusicBrainz for a specific name
+    // Test MusicBrainz for the name
     let mbResult: any = null;
     try {
       const searchUrl = `https://musicbrainz.org/ws/2/artist/?query=artist:"${encodeURIComponent(
@@ -68,16 +34,23 @@ export async function GET(request: NextRequest) {
 
       if (person?.id) {
         await sleep(1100);
+        // Try both plain and with inc
         const detailUrl = `https://musicbrainz.org/ws/2/artist/${person.id}?fmt=json`;
         const dRes = await fetch(detailUrl, { headers: { "User-Agent": USER_AGENT } });
         const dData = await dRes.json();
+
         mbResult = {
           searched: testName,
+          mbid: person.id,
           matchedName: person.name,
           type: person.type,
           score: person.score,
-          lifeSpan: dData["life-span"],
+          lifeSpan: dData["life-span"] || null,
+          ended: dData["life-span"]?.ended || null,
+          begin: dData["life-span"]?.begin || null,
           end: dData["life-span"]?.end || null,
+          hasLifeSpanKey: "life-span" in dData,
+          topLevelKeys: Object.keys(dData).slice(0, 15),
         };
       } else {
         mbResult = { searched: testName, error: "no candidates", candidates: candidates.slice(0, 2) };
@@ -89,7 +62,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(
       {
         ok: true,
-        samples,
         musicBrainzTest: mbResult,
       },
       { headers: CORS_HEADERS }
