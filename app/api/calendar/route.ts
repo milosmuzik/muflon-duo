@@ -85,12 +85,22 @@ function formatSentenceCs(
   anniversary: number,
   type: CalendarEventType,
   isDeceased: boolean,
+  deathYear: number | null,
   descriptionCs: string
 ): string {
   const dateLabel = `${day}. ${MONTHS_CS[month]} ${year}`;
 
   if (anniversary === 0) {
     return `Dnes, ${dateLabel}, došlo k události: ${descriptionCs}.`;
+  }
+
+  if (type === 'MEMBER_BIRTH' && isDeceased) {
+    const cleaned = descriptionCs.replace(/^narození\s+/i, '');
+    const ageAtDeath = deathYear ? deathYear - year : null;
+    const deathPart = deathYear
+      ? `, bohužel zemřel v roce ${deathYear}${ageAtDeath ? ` (ve věku ${ageAtDeath} let)` : ''}`
+      : '';
+    return `Dnes by se dožil ${anniversary} let – ${cleaned}${deathPart}.`;
   }
 
   if (type === 'MEMBER_BIRTH' && !isDeceased) {
@@ -108,12 +118,22 @@ function formatSentenceEn(
   anniversary: number,
   type: CalendarEventType,
   isDeceased: boolean,
+  deathYear: number | null,
   descriptionEn: string
 ): string {
   const dateLabel = `${MONTHS_EN[month]} ${day}, ${year}`;
 
   if (anniversary === 0) {
     return `Today, ${dateLabel}, marks ${descriptionEn}.`;
+  }
+
+  if (type === 'MEMBER_BIRTH' && isDeceased) {
+    const cleaned = descriptionEn.replace(/^(the )?birth of\s+/i, '');
+    const ageAtDeath = deathYear ? deathYear - year : null;
+    const deathPart = deathYear
+      ? ` He died in ${deathYear}${ageAtDeath ? ` at the age of ${ageAtDeath}` : ''}.`
+      : '';
+    return `Today marks what would have been the ${getOrdinalEn(anniversary)} birthday of ${cleaned}.${deathPart}`;
   }
 
   if (type === 'MEMBER_BIRTH' && !isDeceased) {
@@ -165,8 +185,26 @@ export async function GET(request: Request) {
 
         const priority = getEventPriority(ev.type, anniversary);
         const text = isGlobal
-          ? formatSentenceEn(day, month, ev.year, anniversary, ev.type, ev.isDeceased, ev.descriptionEn)
-          : formatSentenceCs(day, month, ev.year, anniversary, ev.type, ev.isDeceased, ev.descriptionCs);
+          ? formatSentenceEn(
+              day,
+              month,
+              ev.year,
+              anniversary,
+              ev.type,
+              ev.isDeceased,
+              ev.deathYear,
+              ev.descriptionEn
+            )
+          : formatSentenceCs(
+              day,
+              month,
+              ev.year,
+              anniversary,
+              ev.type,
+              ev.isDeceased,
+              ev.deathYear,
+              ev.descriptionCs
+            );
 
         return {
           id: ev.id,
