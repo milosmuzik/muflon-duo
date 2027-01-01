@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { CalendarEventType } from '@prisma/client';
+import { hasValidSources, filterAllowedSources } from '@/lib/source-whitelist';
 
 export const dynamic = 'force-dynamic';
 
@@ -93,7 +94,6 @@ function formatSentenceCs(
   }
 
   if (type === 'MEMBER_BIRTH' && !isDeceased) {
-    // descriptionCs má tvar "narození člena skupiny XY" -> upravíme pro žijícího oslavence
     const cleaned = descriptionCs.replace(/^narození\s+/i, '');
     return `Dnes slaví ${anniversary}. narozeniny ${cleaned} (narozen/a ${dateLabel}).`;
   }
@@ -154,11 +154,14 @@ export async function GET(request: Request) {
       },
     });
 
-    // Odfiltrujeme případné nesmysly z budoucnosti a spočítáme výročí + prioritu
+    // Odfiltrujeme případné nesmysly z budoucnosti, události bez platných zdrojů a spočítáme výročí + prioritu
     const enriched = rawEvents
       .map((ev) => {
         const anniversary = currentYear - ev.year;
         if (anniversary < 0) return null;
+
+        // Validace zdrojů – událost musí mít alespoň jeden whitelistovaný zdroj
+        if (!hasValidSources(ev.sources)) return null;
 
         const priority = getEventPriority(ev.type, anniversary);
         const text = isGlobal
@@ -174,7 +177,7 @@ export async function GET(request: Request) {
           artistName: ev.artist?.name ?? null,
           artistSlug: ev.artist?.slug ?? null,
           text,
-          sources: ev.sources,
+          sources: filterAllowedSources(ev.sources),
           priority,
         };
       })
