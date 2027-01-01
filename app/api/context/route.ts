@@ -86,6 +86,56 @@ function getOrdinalEn(n: number): string {
   return n + (s[(v - 20) % 10] || s[v] || s[0]);
 }
 
+/**
+ * Returns null if the trivia is just a restatement of the structured origin
+ * (already shown in the header as "Původ: ...").
+ */
+function filterRedundantTrivia(
+  trivia: string | null | undefined,
+  origin: string | null | undefined,
+  artistName: string
+): string | null {
+  if (!trivia || !origin) return trivia || null;
+
+  const t = trivia.toLowerCase();
+  const o = origin.toLowerCase();
+  const name = artistName.toLowerCase();
+
+  // Short trivia that mainly just says where they are from
+  const originWords = o.split(/[\s,]+/).filter((w) => w.length > 2);
+  const mentionsOrigin = originWords.some((w) => t.includes(w));
+  const isShort = trivia.length < 120;
+  const looksLikeOriginOnly =
+    isShort &&
+    mentionsOrigin &&
+    (t.includes("pocház") ||
+      t.includes("from ") ||
+      t.includes("based in") ||
+      t.includes("formed in") ||
+      t.includes("založen") ||
+      t.includes("z italsk") ||
+      t.includes("z americk") ||
+      t.includes("z britsk") ||
+      t.includes("z švédsk") ||
+      t.includes("z německ") ||
+      t.includes("z finsk") ||
+      t.includes("z norsk") ||
+      t.includes("z polsk") ||
+      t.includes("z česk"));
+
+  // Also catch exact patterns like "X pocházejí z Y."
+  const simpleOriginPattern = new RegExp(
+    `^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s+(pocház[eě]j[ií]?|is from|are from|comes? from|based in|formed in)\\s`,
+    "i"
+  );
+
+  if (looksLikeOriginOnly || simpleOriginPattern.test(trivia.trim())) {
+    return null;
+  }
+
+  return trivia;
+}
+
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
@@ -140,6 +190,9 @@ export async function GET(request: NextRequest) {
           new Set([...(track.sources || []), ...(artist.sources || [])])
         );
 
+        const rawTrivia = isCz ? artist.triviaCs : artist.triviaEn;
+        const filteredTrivia = filterRedundantTrivia(rawTrivia, artist.origin, artist.name);
+
         story = {
           trackId: track.id,
           artist: artist.name,
@@ -155,7 +208,7 @@ export async function GET(request: NextRequest) {
             members: artist.members,
             perex: isCz ? artist.perexCs : artist.perexEn,
             bio: isCz ? artist.bioCs : artist.bioEn,
-            trivia: isCz ? artist.triviaCs : artist.triviaEn,
+            trivia: filteredTrivia,
           },
           sources: combinedSources,
         };
