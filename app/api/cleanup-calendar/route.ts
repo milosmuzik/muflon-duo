@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { hasValidSources } from '@/lib/source-whitelist';
 
 export const dynamic = 'force-dynamic';
 
@@ -71,8 +72,7 @@ export async function POST(request: Request) {
       );
     }
 
-    // 1. Delete ALL Jan 1 ALBUM_RELEASE placeholders (MusicBrainz year-only dates)
-    //    and any track-level "skladby" duplicates
+    // 1. Delete ALL Jan 1 ALBUM_RELEASE placeholders
     const deletedJan1 = await prisma.calendarEvent.deleteMany({
       where: {
         month: 1,
@@ -81,7 +81,7 @@ export async function POST(request: Request) {
       },
     });
 
-    // 2. Extra: remove remaining track-level duplicates (vydání skladby) that slipped through
+    // 2. Remove track-level duplicates
     const deletedTracks = await prisma.calendarEvent.deleteMany({
       where: {
         type: 'ALBUM_RELEASE',
@@ -93,7 +93,23 @@ export async function POST(request: Request) {
       },
     });
 
-    // 3. Insert verified correct album dates (skip if already exist)
+    // 3. Remove events that have no valid whitelist sources
+    const allEvents = await prisma.calendarEvent.findMany({
+      select: { id: true, sources: true },
+    });
+    const invalidIds = allEvents
+      .filter((ev) => !hasValidSources(ev.sources))
+      .map((ev) => ev.id);
+
+    let deletedInvalidSources = 0;
+    if (invalidIds.length > 0) {
+      const result = await prisma.calendarEvent.deleteMany({
+        where: { id: { in: invalidIds } },
+      });
+      deletedInvalidSources = result.count;
+    }
+
+    // 4. Insert verified correct album dates (skip if already exist)
     let inserted = 0;
     for (const ev of CORRECT_EVENTS) {
       const existing = await prisma.calendarEvent.findFirst({
@@ -136,8 +152,9 @@ export async function POST(request: Request) {
         ok: true,
         deletedJan1: deletedJan1.count,
         deletedTrackDuplicates: deletedTracks.count,
+        deletedInvalidSources,
         inserted,
-        message: `Deleted ${deletedJan1.count} Jan 1 placeholders + ${deletedTracks.count} track-level duplicates. Inserted ${inserted} verified correct album releases.`,
+        message: `Deleted ${deletedJan1.count} Jan 1 placeholders, ${deletedTracks.count} track-level duplicates, ${deletedInvalidSources} events without valid sources. Inserted ${inserted} verified correct album releases.`,
       },
       { headers: CORS_HEADERS }
     );
