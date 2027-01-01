@@ -18,33 +18,43 @@ export async function OPTIONS() {
 }
 
 function extractNameFromDescription(descriptionEn: string, descriptionCs?: string): string | null {
-  // EN: "birth of Ole Beich" or "the birth of Ole Beich (L.A. Guns)"
   let m = descriptionEn.match(/(?:the )?birth of\s+(.+?)(?:\s*\(|$)/i);
   if (m) return m[1].trim();
 
-  // Fallback CS: "narození zpěváka Ole Beich" or similar
   if (descriptionCs) {
     m = descriptionCs.match(/narození\s+(?:zpěváka|zpěvačky|hudebníka|hudebnice)?\s*(.+?)(?:\s*\(|$)/i);
     if (m) return m[1].trim();
   }
+  return null;
+}
 
+async function fetchWithRetry(url: string, retries = 2): Promise<Response | null> {
+  for (let i = 0; i <= retries; i++) {
+    const res = await fetch(url, { headers: { "User-Agent": USER_AGENT } });
+    if (res.ok) return res;
+    if (res.status === 503 || res.status === 429) {
+      await sleep(2000 + i * 1000);
+      continue;
+    }
+    return null;
+  }
   return null;
 }
 
 async function lookupDeathYear(name: string): Promise<number | null> {
   try {
-    // Clean name: remove extra spaces, common suffixes
     const cleanName = name.replace(/\s+/g, " ").trim();
 
     const searchUrl = `https://musicbrainz.org/ws/2/artist/?query=artist:"${encodeURIComponent(
       cleanName
     )}"&fmt=json&limit=5`;
-    const sRes = await fetch(searchUrl, { headers: { "User-Agent": USER_AGENT } });
-    if (!sRes.ok) return null;
+
+    const sRes = await fetchWithRetry(searchUrl);
+    if (!sRes) return null;
+
     const sData = await sRes.json();
     const candidates = Array.isArray(sData.artists) ? sData.artists : [];
 
-    // Prefer Person type, but accept high-score matches even if type is missing
     const person =
       candidates.find((c: any) => c.type === "Person" && Number(c.score || 0) >= 60) ||
       candidates.find((c: any) => Number(c.score || 0) >= 85);
@@ -54,12 +64,13 @@ async function lookupDeathYear(name: string): Promise<number | null> {
     await sleep(1100);
 
     const detailUrl = `https://musicbrainz.org/ws/2/artist/${person.id}?fmt=json`;
-    const dRes = await fetch(detailUrl, { headers: { "User-Agent": USER_AGENT } });
-    if (!dRes.ok) return null;
-    const dData = await dRes.json();
+    const dRes = await fetchWithRetry(detailUrl);
+    if (!dRes) return null;
 
+    const dData = await dRes.json();
     const end = dData["life-span"]?.end;
     if (!end) return null;
+
     const year = Number(String(end).slice(0, 4));
     return Number.isInteger(year) && year >= 1950 && year <= new Date().getFullYear() ? year : null;
   } catch {
@@ -70,7 +81,7 @@ async function lookupDeathYear(name: string): Promise<number | null> {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json().catch(() => ({}));
-    const limit = Math.min(Number(body.limit) || 20, 50);
+    const limit = Math.min(Number(body.limit) || 20, 30);
 
     const events = await prisma.calendarEvent.findMany({
       where: {
@@ -105,6 +116,9 @@ export async function POST(request: NextRequest) {
       } else {
         log.push(`alive or unknown: ${name}`);
       }
+
+      // Extra pause between artists to be nicer to MusicBrainz
+      await sleep(300);
     }
 
     return NextResponse.json(
